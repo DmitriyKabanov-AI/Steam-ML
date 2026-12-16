@@ -1,0 +1,16 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.venv/
+data/**
+!data/**/.gitkeep
+models/artifacts/**
+!models/artifacts/.gitkeep
+*.joblib
+.ipynb_checkpoints/
+
+spark-state/*
+!spark-state/.gitkeep

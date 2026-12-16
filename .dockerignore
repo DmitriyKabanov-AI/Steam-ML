@@ -1,0 +1,9 @@
+.env
+.env.*
+data
+models/artifacts
+.git
+__pycache__
+
+spark-state/*
+!spark-state/.gitkeep

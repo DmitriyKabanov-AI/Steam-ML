@@ -1,0 +1,16 @@
+mode: sample
+sample_percent: 5
+seed: 42
+train_end: '2022-01-01'
+valid_end: '2023-01-01'
+# Required: verified review collection cutoff, not the current date.
+review_snapshot: null
+# Set true only after checking complete coverage of the selected review source.
+complete_review_coverage: false
+horizon_days: 90
+hit_min_reviews: 500
+hit_min_positive: 0.8
+min_rating_reviews: 1
+embedding_model: sentence-transformers/all-MiniLM-L6-v2
+hf_revision: null
+review_dataset: kieranpoc/steam-reviews
