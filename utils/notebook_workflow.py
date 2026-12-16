@@ -99,6 +99,105 @@ def _config_hash():
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _stream_download(proc):
+    """Keep a single live output panel for carriage-return progress bars.
+
+    Also report local file sizes during silent network waits or extraction.
+    Disk size includes existing files and partial/cache files; it is not a
+    measure of network transfer. No fabricated total or ETA is calculated.
+    """
+    import codecs
+    import html
+    import queue
+    import re
+    import threading
+    import time
+
+    from IPython.display import HTML, display
+
+    messages = queue.Queue()
+    end = object()
+
+    def read_output():
+        decoder = codecs.getincrementaldecoder(proc.stdout.encoding or 'utf-8')(errors='replace')
+        pending = ''
+        try:
+            # TextIO universal-newline handling waits after a bare CR. Read
+            # bytes directly so progress refreshes even during silent periods.
+            while chunk := proc.stdout.buffer.read1(65536):
+                parts = re.split(r'[\r\n]', pending + decoder.decode(chunk))
+                pending = parts.pop()
+                for line in parts:
+                    if line:
+                        messages.put(line)
+            pending += decoder.decode(b'', final=True)
+            if pending:
+                messages.put(pending)
+        finally:
+            messages.put(end)
+
+    threading.Thread(target=read_output, daemon=True).start()
+    started = time.monotonic()
+    last_update = 0.0
+    phase = 'Connecting to the data sources...'
+    progress = ''
+    note = ''
+    last_output = started
+    panel = display(HTML('<pre>Starting download...</pre>'), display_id=True)
+
+    def local_bytes(path):
+        total = 0
+        for folder, _, names in os.walk(path):
+            for name in names:
+                try:
+                    total += (Path(folder) / name).stat().st_size
+                except OSError:
+                    # A temporary file may disappear during rename or extraction.
+                    pass
+        return total
+
+    def refresh():
+        elapsed = int(time.monotonic() - started)
+        quiet = int(time.monotonic() - last_output)
+        games = local_bytes(RAW / 'games') / 1024**3
+        reviews = local_bytes(RAW / 'reviews') / 1024**3
+        free = shutil.disk_usage(ROOT).free / 1024**3
+        lines = [phase, progress or 'Transfer total / speed / ETA: waiting for source output',
+                 note, '', f'Local games: {games:.3f} GiB | local reviews: {reviews:.3f} GiB',
+                 f'Free disk: {free:.2f} GiB | elapsed: {elapsed}s | last source output: {quiet}s ago',
+                 'Local sizes include existing and partial files, not just network bytes.',
+                 'During extraction or network waits the native transfer bar may not change.']
+        panel.update(HTML('<pre style="white-space:pre-wrap">' + html.escape('\n'.join(lines)) + '</pre>'))
+
+    refresh()
+    last_update = time.monotonic()
+    while True:
+        try:
+            item = messages.get(timeout=0.5)
+        except queue.Empty:
+            item = None
+        if item is end:
+            break
+        if item:
+            last_output = time.monotonic()
+            if item.startswith('PHASE:'):
+                phase = item.removeprefix('PHASE:').strip()
+                progress = ''
+                note = ''
+                print(item, flush=True)
+            elif re.search(r'\d{1,3}%\s*\|', item) or ('it/s' in item and '|' in item):
+                progress = item
+                if re.search(r'100%\s*\|', item):
+                    print(item, flush=True)
+            else:
+                note = item
+                print(item, flush=True)
+        if time.monotonic() - last_update >= 1.0:
+            refresh()
+            last_update = time.monotonic()
+    refresh()
+
+
 def _call(module, args, env):
     # Each stage gets its own process. Spark JVM and ML memory are released on exit.
     command = [sys.executable, '-u', '-m', module, *args]
@@ -106,8 +205,17 @@ def _call(module, args, env):
                             stderr=subprocess.STDOUT, text=True, errors='replace',
                             bufsize=1, start_new_session=True)
     try:
-        for line in proc.stdout:
-            print(line, end='', flush=True)
+        if module == 'scripts.ingest':
+            from IPython import get_ipython
+            shell = get_ipython()
+            if shell is not None and getattr(shell, 'kernel', None) is not None:
+                _stream_download(proc)
+            else:
+                for line in proc.stdout:
+                    print(line, end='', flush=True)
+        else:
+            for line in proc.stdout:
+                print(line, end='', flush=True)
         code = proc.wait()
         if code:
             raise subprocess.CalledProcessError(code, command)
