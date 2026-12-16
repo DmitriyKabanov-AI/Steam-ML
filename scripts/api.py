@@ -67,3 +67,88 @@ def predict(game:Game):
     def factors(model):
         v=model.get_feature_importance(pool,type='ShapValues')[0][:-1]; return [{'feature':x.columns[i],'shap':float(v[i])} for i in np.argsort(abs(v))[-5:][::-1]]
     y=bundle['genre_model'].predict(enc().encode([game.description],normalize_embeddings=True)); return {'hit_probability':float(bundle['calibrator'].predict_proba(raw)[0,1]),'rating':float(np.clip(reg.predict(x)[0],0,1)),'genres':list(bundle['genre_labels'].inverse_transform(y)[0]),'hit_factors':factors(clf),'rating_factors':factors(reg)}
+
+# Read-only dashboard routes. No training, publication or dataset mutation.
+import json
+import math
+from utils.common import REPORT
+
+
+def _dashboard_clean(value):
+    """Return JSON-safe numbers without inventing missing metrics."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: _dashboard_clean(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_dashboard_clean(item) for item in value]
+    return value
+
+
+def _dashboard_report(filename):
+    path = REPORT / filename
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text(encoding='utf-8'), parse_constant=lambda _: None)
+    except (OSError, ValueError):
+        raise HTTPException(503, 'Report is not readable yet')
+
+
+@app.get('/dashboard/overview')
+def dashboard_overview():
+    """Live serving counts and measured scan totals (including overlap)."""
+    ch = client()
+    try:
+        core = next(iter(ch.query('SELECT count() AS games, countIf(hit=1) AS hits, avg(rating) AS rating, sum(n_reviews) AS label_reviews, min(release_date) AS first_release, max(release_date) AS last_release FROM core.games').named_results()))
+        indexed = ch.query('SELECT count() FROM marts.embeddings').result_rows[0][0]
+    finally:
+        ch.close()
+    profile = _dashboard_report('profile.json') or {}
+    members = profile.get('members', [])
+    return {
+        'core_games': core['games'], 'indexed_games': indexed,
+        'hits': core['hits'], 'mean_rating': _dashboard_clean(core['rating']) if core['games'] else None,
+        'label_reviews': core['label_reviews'],
+        'first_release': core['first_release'] if core['games'] else None,
+        'last_release': core['last_release'] if core['games'] else None,
+        'review_rows': sum(m['rows'] for m in members) if members else None,
+        'review_files': len(members) if members else None,
+        'primary_review_rows': profile.get('reviews', {}).get('rows'),
+        'source_game_rows': profile.get('games', {}).get('rows'),
+        'review_dates': profile.get('review_dates'),
+        'label_summary': profile.get('label_summary'),
+        'health': health(),
+    }
+
+
+@app.get('/dashboard/market')
+def dashboard_market():
+    """Untruncated time series, using the existing serving schema."""
+    ch = client()
+    try:
+        annual = list(ch.query('SELECT toYear(release_date) AS year, count() AS releases, avg(rating) AS rating FROM core.games GROUP BY year ORDER BY year').named_results())
+        genres = list(ch.query("SELECT year, genre, releases, rating FROM marts.genre_year WHERE notEmpty(trimBoth(genre)) ORDER BY year, releases DESC").named_results())
+        saturation = list(ch.query("SELECT genre, releases FROM marts.genre_saturation WHERE notEmpty(trimBoth(genre)) ORDER BY releases DESC").named_results())
+        studios = list(ch.query("SELECT developer, releases, rating FROM marts.developers WHERE releases>=3 AND notEmpty(trimBoth(developer)) AND rating IS NOT NULL ORDER BY rating DESC LIMIT 20").named_results())
+        return _dashboard_clean({'annual': annual, 'genres': genres, 'saturation': saturation, 'developers': studios})
+    finally:
+        ch.close()
+
+
+@app.get('/dashboard/metrics')
+def dashboard_metrics():
+    metrics = _dashboard_report('metrics.json')
+    if metrics is None:
+        raise HTTPException(404, 'Run notebook 06 to publish measured metrics')
+    return {'metrics': metrics, 'shap': {task: (REPORT / f'shap_{task}.png').is_file() for task in ('hit', 'rating')}}
+
+
+@app.get('/dashboard/shap/{task}')
+def dashboard_shap(task: str):
+    if task not in ('hit', 'rating'):
+        raise HTTPException(404, 'Unknown SHAP report')
+    path = REPORT / f'shap_{task}.png'
+    if not path.is_file():
+        raise HTTPException(404, 'SHAP report not available')
+    return FileResponse(path, media_type='image/png')
