@@ -51,7 +51,7 @@ services:
   api:
     <<: *runtime
     command: [uvicorn, scripts.api:app, --host, 0.0.0.0, --port, '8000']
-    ports: ['${SERVER_BIND_IP:-127.0.0.1}:${API_HOST_PORT:-8000}:8000']
+    ports: ['${SERVER_BIND_IP:-10.11.10.204}:${API_HOST_PORT:-18476}:8000']
     mem_limit: ${API_MEM_LIMIT:-2g}
     cpus: 1
     depends_on:
@@ -71,13 +71,14 @@ services:
       AIRFLOW__CORE__EXECUTOR: SequentialExecutor
       AIRFLOW__CORE__PARALLELISM: 1
       AIRFLOW__WEBSERVER__WORKERS: 1
+      AIRFLOW__WEBSERVER__BASE_URL: "http://${SERVER_BIND_IP:-10.11.10.204}:${AIRFLOW_HOST_PORT:-18477}"
     command: [airflow, standalone]
     volumes:
       - .:/app
       - airflow-data:/airflow
     mem_limit: ${AIRFLOW_MEM_LIMIT:-9g}
     cpus: ${ENGINE_CPUS:-4}
-    ports: ['${SERVER_BIND_IP:-127.0.0.1}:${AIRFLOW_HOST_PORT:-8080}:8080']
+    ports: ['${SERVER_BIND_IP:-10.11.10.204}:${AIRFLOW_HOST_PORT:-18477}:8080']
     depends_on:
       clickhouse:
         condition: service_healthy
