@@ -1,4 +1,4 @@
-FROM python:3.11-slim AS runtime
+FROM python:3.11-slim-bookworm AS runtime
 ENV PYTHONUNBUFFERED=1 PYTHONPATH=/app PIP_NO_CACHE_DIR=1 OMP_NUM_THREADS=2
 RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jre-headless libgomp1 curl && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
