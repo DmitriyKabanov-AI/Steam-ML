@@ -1,67 +1,229 @@
-"""Fetch real source files and expose download progress to the notebook."""
+"""Read every CSV member in bounded full-column Parquet chunks; Spark profiles and projects each chunk."""
+from __future__ import annotations
+import csv
+import hashlib
+import io
 import json
-import logging
 import os
-import subprocess
+import shutil
+import time
+import zipfile
+from collections import Counter
+from pathlib import Path
 
-# Set before importing the Hub library: its progress configuration is read at import.
-os.environ['HF_HUB_DISABLE_PROGRESS_BARS'] = '0'
+import pyarrow as pa
+import pyarrow.csv as pacsv
+import pyarrow.parquet as pq
+import requests
 from huggingface_hub import HfApi, hf_hub_download
-from huggingface_hub.utils import enable_progress_bars
-from utils.common import RAW, config
+from pyspark import StorageLevel
+from pyspark.sql import functions as F
+from utils.common import RAW, REPORT, config
+from utils.remote_zip import RemoteZip, ipv4_requests, signed_archive_url
+from utils.streaming import (ALIASES, BUCKETS, FALLBACK, GIB, MIB, MANIFEST, PRIMARY,
+                             PRIMARY_MEMBER, STREAM, atomic_json, games_normalized,
+                             guard, q, resolve, review_normalized, spark_session)
+
+# 4 parser batches, roughly 256 MiB uncompressed CSV per transient Parquet.
+BLOCK = 64*MIB
+BATCHES_PER_CHUNK = 4
+SCAN_VERSION = 1
+HF_REPO='FronkonGames/steam-games-dataset'
 
 
-def size_text(size):
-    return 'unknown' if size is None else f'{size / 1024**2:,.2f} MiB'
+def fetch_games():
+    api=HfApi()
+    pin=STREAM/'games_source.json'
+    previous=json.loads(pin.read_text()) if pin.exists() else None
+    local_revisions=[p.name for p in (RAW/'games').glob('*') if p.is_dir() and len(p.name)==40 and all(c in '0123456789abcdef' for c in p.name) and any(p.rglob('*.parquet'))]
+    revision=(previous['games_revision'] if previous else (config()['hf_revision'] or (local_revisions[0] if len(local_revisions)==1 else api.dataset_info(HF_REPO, revision='refs/convert/parquet').sha)))
+    files=sorted(p for p in api.list_repo_files(HF_REPO,repo_type='dataset',revision=revision) if p.endswith('.parquet'))
+    if not files: raise RuntimeError('No real game Parquet files found')
+    if previous and previous['games_files']!=files: raise RuntimeError('Pinned game source changed')
+    for index,p in enumerate(files,1):
+        guard(512*MIB)
+        print(f'PHASE: Games {index}/{len(files)}: {p}',flush=True)
+        hf_hub_download(HF_REPO,p,repo_type='dataset',revision=revision,local_dir=RAW/'games'/revision)
+    manifest={'games_revision':revision,'games_files':files}
+    atomic_json(pin,manifest)
+    return manifest
+
+
+def profile_games(s, manifest):
+    df=s.read.parquet(*[str(RAW/'games'/manifest['games_revision']/p) for p in manifest['games_files']])
+    counts=df.agg(F.count('*').alias('rows'),*[F.sum(F.when(q(c).isNull(),1).otherwise(0)).alias(f'n{i}') for i,c in enumerate(df.columns)]).first().asDict()
+    g=games_normalized(df)
+    quality=g.agg(F.min('release_date').alias('min'),F.max('release_date').alias('max'),F.sum(F.col('release_date').isNull().cast('int')).alias('invalid_date'),F.avg(F.when(F.col('snapshot_positive')+F.col('snapshot_negative')==0,1.0).when(F.col('snapshot_positive')+F.col('snapshot_negative')>0,0.0)).alias('zero_review_share')).first().asDict()
+    release=g.select('app_id','release_date').filter('app_id > 0 AND release_date IS NOT NULL').distinct()
+    conflicts=release.groupBy('app_id').count().filter('count > 1').limit(1).count()
+    if conflicts: raise ValueError('Conflicting release dates for same AppID. Inspect metadata before joining.')
+    release=release.dropDuplicates(['app_id']).persist(StorageLevel.MEMORY_AND_DISK)
+    release.count()
+    return {'rows':counts['rows'],'schema':df.schema.jsonValue(),'null_counts':{c:counts[f'n{i}'] for i,c in enumerate(df.columns)},'dates':quality},release
+
+
+def inspect_chunk(s, path, mapping, release, main, destination):
+    df=s.read.parquet(str(path)).persist(StorageLevel.MEMORY_AND_DISK)
+    normalized=None
+    try:
+        # Every field is read and profiled; no source-column projection before this step.
+        expr=[F.count('*').alias('rows')]
+        for i,col in enumerate(df.columns):
+            expr.extend([F.sum(F.when(q(col).isNull(),1).otherwise(0)).alias(f'n{i}'),F.sum(F.coalesce(F.length(q(col)),F.lit(0)).cast('long')).alias(f'l{i}'),F.max(F.length(q(col))).alias(f'm{i}')])
+        a=df.agg(*expr).first().asDict()
+        report={'rows':a['rows'],'null_counts':{c:a[f'n{i}'] or 0 for i,c in enumerate(df.columns)},'total_chars':{c:a[f'l{i}'] or 0 for i,c in enumerate(df.columns)},'max_chars':{c:a[f'm{i}'] or 0 for i,c in enumerate(df.columns)}}
+        normalized=review_normalized(df,mapping).persist(StorageLevel.MEMORY_AND_DISK)
+        stat=normalized.agg(F.min('created').alias('min'),F.max('created').alias('max'),*[F.sum(F.col(k).isNull().cast('long')).alias(k) for k in ALIASES],F.sum(F.when(F.col('positive')==1,1).otherwise(0)).alias('positive_rows'),F.sum(F.when(F.col('positive')==0,1).otherwise(0)).alias('negative_rows')).first().asDict()
+        report['review_stats']=stat
+        report['years']={str(row['year']):row['count'] for row in normalized.groupBy(F.year('created').alias('year')).count().collect() if row['year'] is not None}
+        if main:
+            # Keep all potentially usable records (up to 365 days); dedup globally later.
+            # No sample filtering and no dependency on the still-unverified collection cutoff.
+            joined=normalized.filter('app_id > 0 AND review_id IS NOT NULL AND length(review_id)>0 AND created IS NOT NULL AND positive IS NOT NULL').join(F.broadcast(release),'app_id')
+            window=joined.filter((F.col('created')>=F.col('release_date')) & (F.col('created')<F.date_add('release_date',365))).select('app_id','review_id','created','positive').withColumn('bucket',F.pmod('app_id',F.lit(BUCKETS)).cast('int'))
+            # Small fixed partitions, bounded disk use; exact same game always lands in same bucket.
+            guard(256*MIB)
+            window.repartition(4,'bucket').write.partitionBy('bucket').mode('errorifexists').option('compression','zstd').parquet(str(destination))
+            report['projected_rows']=sum(pq.ParquetFile(p).metadata.num_rows for p in destination.rglob('*.parquet'))
+        else: report['projected_rows']=0
+        return report
+    finally:
+        if normalized is not None: normalized.unpersist()
+        df.unpersist()
+
+
+def merge_profiles(parts, columns):
+    out={'rows':0,'projected_rows':0,'null_counts':dict.fromkeys(columns,0),'total_chars':dict.fromkeys(columns,0),'max_chars':dict.fromkeys(columns,0),'years':{},'review_stats':{}}
+    years=Counter(); lo=[]; hi=[]
+    for p in parts:
+        for k in ('rows','projected_rows'): out[k]+=p[k]
+        for k in columns:
+            out['null_counts'][k]+=p['null_counts'][k]; out['total_chars'][k]+=p['total_chars'][k]; out['max_chars'][k]=max(out['max_chars'][k],p['max_chars'][k])
+        years.update(p['years']); stats=p['review_stats']
+        if stats['min'] is not None: lo.append(str(stats['min']))
+        if stats['max'] is not None: hi.append(str(stats['max']))
+        for k,v in stats.items():
+            if k not in ('min','max'): out['review_stats'][k]=out['review_stats'].get(k,0)+(v or 0)
+    out['years']=dict(sorted(years.items())); out['review_stats'].update(min=min(lo) if lo else None,max=max(hi) if hi else None)
+    return out
+
+
+def scan_member(s, archive, info, remote, dataset, release, games_revision):
+    main=dataset==PRIMARY and info.filename==PRIMARY_MEMBER
+    print(f'PHASE: Streaming {dataset}/{info.filename}',flush=True)
+    key=hashlib.sha256(f'{dataset}/{info.filename}'.encode()).hexdigest()[:20]
+    base=STREAM/'members'/key; base.mkdir(parents=True,exist_ok=True)
+    with archive.open(info) as raw, io.TextIOWrapper(raw,encoding='utf-8-sig',newline='') as text:
+        columns=next(csv.reader(text))
+    if not columns or len({c.lower() for c in columns})!=len(columns): raise ValueError(f'Ambiguous CSV header: {columns}')
+    mapping={k:resolve(columns,v) for k,v in ALIASES.items()}
+    print(f'Actual schema {dataset}/{info.filename}: {columns}; review mapping: {mapping}',flush=True)
+    if main and not all(mapping.values()): raise ValueError('Primary schema incompatible: inspect actual fields above.')
+    identity={'version':SCAN_VERSION,'dataset':dataset,'member':info.filename,'crc32':f'{info.CRC:08x}','csv_bytes':info.file_size,'compressed_bytes':info.compress_size,'games_revision':games_revision,'columns':columns,'mapping':mapping,'block':BLOCK,'batches_per_chunk':BATCHES_PER_CHUNK,'buckets':BUCKETS}
+    idfile=base/'identity.json'
+    if idfile.exists() and json.loads(idfile.read_text())!=identity: raise RuntimeError(f'Source or chunk policy changed for {info.filename}; existing checkpoints not reused. Move data/processed/stream after reviewing.')
+    atomic_json(idfile,identity)
+    done=base/'complete.json'
+    if done.exists():
+        result=json.loads(done.read_text())
+        if result['identity']!=identity: raise RuntimeError('Completed identity mismatch')
+        for i in range(result['chunks']):
+            p=base/f'chunk-{i:06d}'
+            if not (p/'stats.json').is_file() or (main and not (p/'projected'/'_SUCCESS').exists()): raise RuntimeError(f'Missing committed chunk {p.name}')
+        print(f'PHASE: Verified completed member: {info.filename}; {result["rows"]:,} rows',flush=True)
+        return result
+    # An interrupted ZIP member must replay the decompression from its start. Existing
+    # chunks are skipped after verifying Arrow row counts, so results never double-count.
+    partial=base/'pending'
+    if partial.exists(): shutil.rmtree(partial)
+    started=time.monotonic(); raw_bytes=0; row_total=0; index=0; stats=[]; last=0.0; network0=remote.bytes_received
+    old_callback=remote.callback
+    def progress(force=False):
+        nonlocal last
+        free=guard(); now=time.monotonic()
+        if not force and now-last<2: return
+        last=now; sec=max(now-started,.001); speed=raw_bytes/sec
+        eta=(info.file_size-raw_bytes)/speed/60 if speed else None
+        percent=100*raw_bytes/info.file_size if info.file_size else 100
+        print(f'PROGRESS: {info.filename} | CSV {raw_bytes/GIB:.3f}/{info.file_size/GIB:.3f} GiB ({percent:.2f}%) | committed rows {row_total:,} | chunks {index} | network {(remote.bytes_received-network0)/GIB:.3f} GiB | scan {speed/MIB:.2f} MiB/s | ETA {f"{eta:.1f} min" if eta is not None else "unknown"} | free {free/GIB:.2f} GiB',flush=True)
+    remote.callback=progress
+    class Counted(io.RawIOBase):
+        def __init__(self,src): self.src=src
+        def readable(self): return True
+        def readinto(self,b):
+            nonlocal raw_bytes
+            data=self.src.read(len(b)); b[:len(data)]=data; raw_bytes+=len(data); progress(); return len(data)
+    def commit(batches):
+        nonlocal row_total,index
+        n=sum(b.num_rows for b in batches); target=base/f'chunk-{index:06d}'
+        if target.exists():
+            p=json.loads((target/'stats.json').read_text())
+            if p['rows']!=n or (main and not (target/'projected'/'_SUCCESS').exists()): raise RuntimeError('Checkpoint mismatch, refusing to double-count')
+        else:
+            guard(768*MIB)
+            partial.mkdir()
+            try:
+                path=partial/'full.parquet'
+                # Preserve all source columns and rows temporarily; not just label fields.
+                with pq.ParquetWriter(path,batches[0].schema,compression='zstd',compression_level=3) as writer:
+                    for batch in batches: writer.write_batch(batch)
+                if pq.ParquetFile(path).metadata.num_rows!=n: raise RuntimeError('Parquet row mismatch')
+                print(f'Spark processing chunk {index+1}: {n:,} full-column rows; transient Parquet {path.stat().st_size/MIB:.1f} MiB',flush=True)
+                p=inspect_chunk(s,path,mapping,release,main,partial/'projected')
+                if p['rows']!=n: raise RuntimeError('Spark row mismatch')
+                path.unlink()
+                atomic_json(partial/'stats.json',p)
+                guard(); partial.rename(target)
+            finally:
+                if partial.exists(): shutil.rmtree(partial)
+        stats.append(p); row_total+=n; index+=1; progress(True)
+    try:
+        with archive.open(info) as raw, io.BufferedReader(Counted(raw),buffer_size=MIB) as reader:
+            with pa.PythonFile(reader,mode='r') as source:
+                stream=pacsv.open_csv(source,read_options=pacsv.ReadOptions(block_size=BLOCK,use_threads=False),parse_options=pacsv.ParseOptions(newlines_in_values=True),convert_options=pacsv.ConvertOptions(column_types={c:pa.string() for c in columns},strings_can_be_null=True,null_values=[''],quoted_strings_can_be_null=True))
+                if stream.schema.names!=columns: raise ValueError(f'Arrow header mismatch: {stream.schema.names}')
+                batches=[]
+                for batch in stream:
+                    batches.append(batch)
+                    if len(batches)==BATCHES_PER_CHUNK: commit(batches); batches=[]
+                if batches: commit(batches)
+                stream.close()
+        if raw_bytes!=info.file_size or not row_total or len(list(base.glob('chunk-*')))!=index: raise RuntimeError('Incomplete member or unexpected checkpoint count')
+        result=merge_profiles(stats,columns); result.update(identity=identity,key=key,chunks=index,crc_verified=True,all_rows_scanned=True)
+        if result['rows']!=row_total: raise RuntimeError('Profile row mismatch')
+        atomic_json(done,result); progress(True)
+        return result
+    finally: remote.callback=old_callback
 
 
 def main():
-    c = config()
-    repo = 'FronkonGames/steam-games-dataset'
-    enable_progress_bars()
-    print('PHASE: Hugging Face — requesting source revision and file list', flush=True)
-    api = HfApi()
-    revision = c['hf_revision'] or api.dataset_info(repo, revision='refs/convert/parquet').sha
-    paths = [p for p in api.list_repo_files(repo, repo_type='dataset', revision=revision) if p.endswith('.parquet')]
-    if not paths:
-        raise RuntimeError('No Parquet files found')
-    # Metadata is informational; a failure here must not block the original download.
-    sizes = {}
+    c=config()
+    if c['review_dataset']!=PRIMARY: raise ValueError('Primary training source must be kieranpoc/steam-reviews; other sources are profiled separately.')
+    STREAM.mkdir(parents=True,exist_ok=True); REPORT.mkdir(parents=True,exist_ok=True)
+    guard(768*MIB)
+    # Do not silently include old incomplete full downloads; they are not used in this workflow.
+    old=RAW/'reviews'
+    if old.exists() and any(p.is_file() and p.suffix in ('.csv','.zip','.parquet','.gz') for p in old.rglob('*')):
+        print('NOTICE: Old data/raw/reviews files are ignored, not deleted. If disk is low inspect them in Jupyter.',flush=True)
+    games=fetch_games(); s=spark_session('Steam full source scan'); release=None
     try:
-        for entry in api.get_paths_info(repo, paths=paths, repo_type='dataset', revision=revision):
-            if getattr(entry, 'size', None) is not None:
-                sizes[entry.path] = entry.size
-    except Exception as exc:
-        logging.warning('File size metadata unavailable: %s', type(exc).__name__)
-    total = sum(sizes.values()) if len(sizes) == len(paths) else None
-    print(f'Hugging Face: {len(paths)} files; total expected: {size_text(total)}', flush=True)
-    completed = 0
-    for i, p in enumerate(paths, 1):
-        print(f'PHASE: Hugging Face — file {i}/{len(paths)}: {p} ({size_text(sizes.get(p))})', flush=True)
-        downloaded = hf_hub_download(repo, p, repo_type='dataset', revision=revision, local_dir=RAW/'games'/revision)
-        from pathlib import Path
-        completed += Path(downloaded).stat().st_size
-        print(f'Hugging Face: {i}/{len(paths)} complete (downloaded or cached); '
-              f'{size_text(completed)} / {size_text(total)}', flush=True)
-    reviews = RAW/'reviews'
-    reviews.mkdir(parents=True, exist_ok=True)
-    if not any(p.is_file() and p.name.endswith(('.csv','.csv.gz','.parquet')) for p in reviews.rglob('*')):
-        print(f'PHASE: Kaggle — requesting/downloading archive: {c["review_dataset"]}', flush=True)
-        print('Kaggle: native transfer progress when available; archive extraction follows download.', flush=True)
-        env = os.environ.copy()
-        env.pop('TQDM_DISABLE', None)
-        env.update(PYTHONUNBUFFERED='1', TQDM_MININTERVAL='1')
-        # No --quiet: retain native byte counters, rate and ETA. Keep the existing download/extraction behavior.
-        subprocess.run(['kaggle','datasets','download','-d',c['review_dataset'],'-p',str(reviews),'--unzip'],check=True,env=env)
-    else:
-        print('PHASE: Kaggle — existing review files found; skipping download', flush=True)
-    files = [p for p in reviews.rglob('*') if p.is_file() and p.name.endswith(('.csv','.csv.gz','.parquet'))]
-    print(f'Kaggle: {len(files)} local review files; {size_text(sum(p.stat().st_size for p in files))}', flush=True)
-    print('PHASE: Writing source manifest', flush=True)
-    (RAW/'manifest.json').write_text(json.dumps({'games_revision':revision,'games_files':paths,'review_dataset':c['review_dataset'],'review_snapshot':c['review_snapshot']},indent=2))
-    logging.info('Downloaded source files')
+        game_profile,release=profile_games(s,games); results=[]
+        for dataset in (PRIMARY,FALLBACK):
+            print(f'PHASE: Requesting archive: {dataset}',flush=True)
+            with ipv4_requests(), requests.Session() as session:
+                with RemoteZip(signed_archive_url(dataset),session,callback=guard) as remote, zipfile.ZipFile(remote) as archive:
+                    infos=[i for i in archive.infolist() if not i.is_dir() and i.filename.lower().endswith('.csv')]
+                    if not infos or (dataset==PRIMARY and sum(i.filename==PRIMARY_MEMBER for i in infos)!=1): raise RuntimeError(f'Unexpected archive members: {archive.namelist()}')
+                    if len({i.filename for i in infos})!=len(infos): raise RuntimeError('Duplicate CSV member names')
+                    print(f'{dataset}: {len(infos)} CSV files; {sum(i.file_size for i in infos)/GIB:.3f} GiB uncompressed; ZIP {remote.total/GIB:.3f} GiB. Non-CSV members: {[i.filename for i in archive.infolist() if not i.is_dir() and i not in infos]}',flush=True)
+                    for info in infos: results.append(scan_member(s,archive,info,remote,dataset,release,games['games_revision']))
+        primary=next(p for p in results if p['identity']['dataset']==PRIMARY and p['identity']['member']==PRIMARY_MEMBER)
+        profile={'games':game_profile,'games_dates':game_profile['dates'],'reviews':{'rows':primary['rows'],'schema':primary['identity']['columns'],'null_counts':primary['null_counts']},'review_dates':{'min':primary['review_stats']['min'],'max':primary['review_stats']['max']},'members':results,'scope':'Every CSV member of both sources; only main unfiltered CSV used for labels; totals across sources are not unique reviews. Empty CSV fields counted as null; all source columns read as strings.'}
+        atomic_json(REPORT/'profile.json',profile)
+        atomic_json(MANIFEST,{**games,'review_dataset':PRIMARY,'main_key':primary['key'],'members':[{'identity':r['identity'],'key':r['key'],'rows':r['rows'],'chunks':r['chunks']} for r in results],'complete':True})
+        print(f'PHASE: All CSV members verified. Primary rows: {primary["rows"]:,}; all source rows (including overlap): {sum(x["rows"] for x in results):,}',flush=True)
+    finally:
+        if release is not None: release.unpersist()
+        s.stop()
 
-
-if __name__ == '__main__':
-    logging.basicConfig(level=logging.INFO)
-    main()
+if __name__=='__main__': main()

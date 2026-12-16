@@ -11,13 +11,17 @@ from utils.common import ROOT, ART, CORE, client
 from utils.matrix import matrix, GROUPS
 app=FastAPI(title='Steam Launch Radar')
 @lru_cache(maxsize=1)
-def enc():
+def _enc(version):
     from utils.search import encoder
     return encoder()
+def enc():
+    marker=ART/'encoder/modules.json'
+    return _enc(marker.stat().st_mtime_ns if marker.exists() else 0)
 @app.get('/health')
 def health():
     return {'status':'ok','model_ready':(ART/'bundle.joblib').exists(),
-            'prediction_history_ready':(ART/'prediction_history.parquet').is_file()}
+            'prediction_history_ready':(ART/'prediction_history.parquet').is_file(),
+            'local_encoder_ready':(ART/'encoder/modules.json').is_file()}
 @app.get('/')
 def dashboard(): return FileResponse(ROOT/'frontend/src/index.html')
 @app.get('/search')

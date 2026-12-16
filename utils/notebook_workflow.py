@@ -65,19 +65,22 @@ def start(mode='sample'):
     print(f'New notebook run: {mode}. Existing serving models are not removed.')
 
 
-def set_review_policy(snapshot, coverage=False):
+def set_review_policy(snapshot, coverage=False, train_end=None, valid_end=None):
     """Explicitly record a verified collection cutoff, not the latest review date."""
     snapshot = date.fromisoformat(snapshot).isoformat()
     if date.fromisoformat(snapshot) > date.today():
         raise ValueError('Snapshot cannot be in the future')
+    if train_end is not None: train_end=date.fromisoformat(train_end).isoformat()
+    if valid_end is not None: valid_end=date.fromisoformat(valid_end).isoformat()
+    if train_end and valid_end and train_end>=valid_end: raise ValueError('Invalid split order')
     if not isinstance(coverage, bool):
         raise TypeError('Coverage must be a boolean')
     with _lock():
         state = _read()
         if 'profile' not in state['completed']:
             raise RuntimeError('Profile the sources first.')
-        if (state['snapshot'], state['coverage']) != (snapshot, coverage):
-            state.update(snapshot=snapshot, coverage=coverage, completed=state['completed'][:2])
+        if (state['snapshot'], state['coverage'],state.get('train_end'),state.get('valid_end')) != (snapshot, coverage,train_end,valid_end):
+            state.update(snapshot=snapshot, coverage=coverage, train_end=train_end,valid_end=valid_end,completed=state['completed'][:2])
             _write(state)
     print(f'Cutoff: {snapshot}; complete review coverage: {coverage}')
 
@@ -86,6 +89,8 @@ def _env(state):
     env = os.environ.copy()
     env.update(RADAR_MODE=state['mode'], REVIEW_SNAPSHOT=state['snapshot'] or '',
                COMPLETE_REVIEW_COVERAGE=str(state['coverage']).lower(), PYTHONUNBUFFERED='1')
+    for key in ('train_end','valid_end'):
+        if state.get(key): env['RADAR_'+key.upper()]=state[key]
     scratch = ROOT / 'spark-state' / 'notebook-tmp'
     scratch.mkdir(parents=True, exist_ok=True)
     env['SPARK_LOCAL_DIRS'] = str(scratch)
@@ -161,12 +166,13 @@ def _stream_download(proc):
         quiet = int(time.monotonic() - last_output)
         games = local_bytes(RAW / 'games') / 1024**3
         reviews = local_bytes(RAW / 'reviews') / 1024**3
+        stream = local_bytes(CORE / 'stream') / 1024**3
         free = shutil.disk_usage(ROOT).free / 1024**3
         lines = [phase, progress or 'Transfer total / speed / ETA: waiting for source output',
-                 note, '', f'Local games: {games:.3f} GiB | local reviews: {reviews:.3f} GiB',
+                 note, '', f'Local games: {games:.3f} GiB | old reviews: {reviews:.3f} GiB | stream checkpoints/Parquet: {stream:.3f} GiB',
                  f'Free disk: {free:.2f} GiB | elapsed: {elapsed}s | last source output: {quiet}s ago',
                  'Local sizes include existing and partial files, not just network bytes.',
-                 'During extraction or network waits the native transfer bar may not change.']
+                 'During Spark processing, decompression or network waits the byte counter may not change.']
         panel.update(HTML('<pre style="white-space:pre-wrap">' + html.escape('\n'.join(lines)) + '</pre>'))
 
     refresh()
@@ -185,6 +191,8 @@ def _stream_download(proc):
                 progress = ''
                 note = ''
                 print(item, flush=True)
+            elif item.startswith('PROGRESS:'):
+                progress=item.removeprefix('PROGRESS:').strip()
             elif re.search(r'\d{1,3}%\s*\|', item) or ('it/s' in item and '|' in item):
                 progress = item
                 if re.search(r'100%\s*\|', item):
@@ -204,6 +212,20 @@ def _call(module, args, env):
     proc = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, errors='replace',
                             bufsize=1, start_new_session=True)
+    import threading
+    from utils.streaming import RESERVE, MIB
+    stopped=threading.Event(); disk_error=[]
+    def monitor():
+        while not stopped.wait(.5):
+            if shutil.disk_usage(ROOT).free < RESERVE + 128*MIB:
+                disk_error.append(True)
+                try: os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError: pass
+                if not stopped.wait(5):
+                    try: os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                return
+    watcher=threading.Thread(target=monitor,daemon=True); watcher.start()
     try:
         if module == 'scripts.ingest':
             from IPython import get_ipython
@@ -217,6 +239,8 @@ def _call(module, args, env):
             for line in proc.stdout:
                 print(line, end='', flush=True)
         code = proc.wait()
+        if disk_error:
+            raise RuntimeError('Disk safety guard stopped the stage near the 5 GiB reserve. Committed chunks retained; rerun after freeing space.')
         if code:
             raise subprocess.CalledProcessError(code, command)
     except BaseException:
@@ -229,6 +253,7 @@ def _call(module, args, env):
                 proc.wait()
         raise
     finally:
+        stopped.set(); watcher.join(timeout=1)
         proc.stdout.close()
 
 
@@ -251,15 +276,12 @@ def run(stage):
         _write(state)
         env = _env(state)
         if stage == 'ingest':
-            reviews = RAW / 'reviews'
-            existing = any(p.is_file() and p.name.endswith(('.csv','.csv.gz','.parquet')) for p in reviews.rglob('*'))
-            if not existing:
-                if not env.get('KAGGLE_USERNAME'):
-                    env['KAGGLE_USERNAME'] = input('Kaggle username: ').strip()
-                if not env.get('KAGGLE_KEY'):
-                    env['KAGGLE_KEY'] = getpass('Kaggle API key (hidden): ').strip()
-                if not env['KAGGLE_USERNAME'] or not env['KAGGLE_KEY']:
-                    raise ValueError('Supply Kaggle credentials or put the real review files in data/raw/reviews.')
+            if not env.get('KAGGLE_USERNAME'):
+                env['KAGGLE_USERNAME'] = input('Kaggle username: ').strip()
+            if not env.get('KAGGLE_KEY'):
+                env['KAGGLE_KEY'] = getpass('Kaggle API key (hidden): ').strip()
+            if not env['KAGGLE_USERNAME'] or not env['KAGGLE_KEY']:
+                raise ValueError('Supply Kaggle credentials.')
         commands = {
             'ingest': [('scripts.ingest', [])],
             'profile': [('scripts.transform', ['--profile-only'])],
@@ -290,61 +312,96 @@ def _size(path):
     return sum(p.stat().st_size for p in path.rglob('*') if p.is_file() and not p.is_symlink()) if path.exists() else 0
 
 
+def _cleanup_paths():
+    paths=[RAW, CORE, ROOT/'data/cache', ROOT/'spark-state/notebook-tmp', ART/'training', ART/'encoder_next', ART/'encoder_previous']
+    # Legacy Spark spill folders from the earlier project version, never state/lock files.
+    for pattern in ('blockmgr-*','spark-*'):
+        paths.extend(p for p in (ROOT/'spark-state').glob(pattern) if p.is_dir())
+    return paths
+
+
 def cleanup_preview():
-    sizes = {str(p.relative_to(ROOT)): _size(p) for p in (RAW, CORE, ROOT/'spark-state/notebook-tmp', ART/'training')}
+    sizes = {str(p.relative_to(ROOT)): _size(p) for p in _cleanup_paths()}
     return {name: {'bytes': n, 'GiB': round(n / 1024**3, 3)} for name,n in sizes.items()}
 
 
+def serving_check():
+    import requests
+    base='http://api:8000'
+    health=requests.get(base+'/health',timeout=30); health.raise_for_status()
+    if not all(health.json().get(k) for k in ('model_ready','prediction_history_ready','local_encoder_ready')):
+        raise RuntimeError('Restart API with updated code and publish all artifacts first.')
+    response=requests.post(base+'/predict',json={'description':'Exploration and crafting game','genres':'Adventure','price':19.99,'release_date':date.today().isoformat()},timeout=180); response.raise_for_status()
+    response=requests.get(base+'/search',params={'q':'crafting exploration','k':1},timeout=180); response.raise_for_status()
+    if not response.json(): raise RuntimeError('Empty search results')
+    for endpoint in ('/trends','/developers'):
+        response=requests.get(base+endpoint,timeout=60); response.raise_for_status()
+    return health.json()
+
+
 def cleanup(confirm=''):
-    """Remove local research datasets, not published models, ClickHouse or encoder cache."""
-    if confirm != 'DELETE DATASETS':
-        raise ValueError('Preview first and explicitly set DELETE DATASETS to confirm.')
+    """Keep only serving weights, compact history, reports and ClickHouse serving tables."""
+    if confirm != 'DELETE DATASETS': raise ValueError('Explicit confirmation required.')
     with _lock():
-        state = _read()
+        state=_read()
         if 'cleanup' in state['completed']:
             print('Already cleaned.'); return
         if not all(s in state['completed'] for s in STAGES[:-1]):
-            raise RuntimeError('Finish all notebooks, including publication, before cleanup.')
-        for path in (ART/'bundle.joblib', ART/'prediction_history.parquet', REPORT/'metrics.json', REPORT/'metrics.md'):
-            if not path.is_file() or path.stat().st_size == 0:
-                raise RuntimeError(f'Publication is incomplete: {path.name}')
+            raise RuntimeError('Complete the entire workflow before deleting datasets.')
+        for path in (ART/'bundle.joblib',ART/'prediction_history.parquet',ART/'encoder/modules.json',REPORT/'metrics.json',REPORT/'metrics.md',REPORT/'profile.json',REPORT/'review_dedup.json'):
+            if not path.is_file() or path.stat().st_size==0: raise RuntimeError(f'Missing artifact: {path}')
         import pyarrow.parquet as pq
-        if pq.ParquetFile(ART/'prediction_history.parquet').metadata.num_rows == 0:
-            raise RuntimeError('Prediction history is empty.')
-        ch = client()
+        if pq.ParquetFile(ART/'prediction_history.parquet').metadata.num_rows==0: raise RuntimeError('Empty prediction history')
+        ch=client()
         try:
             for table in ('core.games','marts.embeddings'):
-                if ch.query(f'SELECT count() FROM {table}').result_rows[0][0] == 0:
-                    raise RuntimeError(f'Published table is empty: {table}')
-        finally:
-            ch.close()
-        # Refuse to remove research files unless serving works before deletion.
-        import requests
-        health = requests.get('http://api:8000/health', timeout=30)
-        health.raise_for_status()
-        if not health.json().get('prediction_history_ready'):
-            raise RuntimeError('API must be restarted with the updated code and published history before cleanup.')
-        response = requests.post('http://api:8000/predict', json={
-            'description': 'Exploration and crafting game', 'genres': 'Adventure',
-            'price': 19.99, 'release_date': date.today().isoformat()}, timeout=180)
-        response.raise_for_status()
-        response = requests.get('http://api:8000/search', params={'q':'crafting exploration','k':1}, timeout=180)
-        response.raise_for_status()
-        if not response.json():
-            raise RuntimeError('Search returned no games; cleanup cancelled.')
-        paths = (RAW, CORE, ROOT/'spark-state/notebook-tmp', ART/'training')
-        for p in paths:
-            if p.is_symlink() or p.resolve() != p.absolute() or not p.resolve().is_relative_to(ROOT.resolve()):
-                raise RuntimeError(f'Unsafe cleanup path: {p}')
-        before = cleanup_preview()
-        for p in paths:
-            if p.exists():
-                shutil.rmtree(p)
-        for p in (RAW, CORE):
-            p.mkdir(parents=True, exist_ok=True)
-            (p/'.gitkeep').touch()
-        state['completed'].append('cleanup')
-        state['cleanup'] = {'at': _now(), 'removed': before}
-        _write(state)
-    print('Local research data removed. Published models, history, reports, encoder cache and ClickHouse remain.')
-    return before
+                if not ch.query(f'SELECT count() FROM {table}').result_rows[0][0]: raise RuntimeError(f'Empty serving table: {table}')
+            serving_check()
+            paths=_cleanup_paths()
+            for p in paths:
+                if p.is_symlink() or p.resolve()!=p.absolute() or not p.resolve().is_relative_to(ROOT.resolve()): raise RuntimeError(f'Unsafe cleanup path: {p}')
+            before=cleanup_preview(); before_free=shutil.disk_usage(ROOT).free
+            # Only legacy raw review rows and stage tables are redundant; keep core/marts serving tables.
+            ch.command('TRUNCATE TABLE IF EXISTS raw.reviews SYNC')
+            for table in ('raw.reviews_stage','core.games_stage','marts.embeddings_stage'):
+                ch.command(f'DROP TABLE IF EXISTS {table} SYNC')
+            for p in paths:
+                if p.exists(): shutil.rmtree(p)
+            for p in (RAW, CORE):
+                p.mkdir(parents=True,exist_ok=True); (p/'.gitkeep').touch()
+            serving_check()
+            state['completed'].append('cleanup')
+            state['cleanup']={'at':_now(),'removed':before,'free_before':before_free,'free_after':shutil.disk_usage(ROOT).free,'raw_reviews_remaining':ch.query('SELECT count() FROM raw.reviews').result_rows[0][0]}
+            _write(state)
+        finally: ch.close()
+    print('Research data and raw ClickHouse rows removed. Serving checks passed before and after cleanup.')
+    return state['cleanup']
+
+
+def settings():
+    """Effective research settings even when Jupyter's inherited .env is sample."""
+    from utils.common import config
+    state=_read(); c=config(); c.update(mode=state['mode'],review_snapshot=state['snapshot'],complete_review_coverage=state['coverage'])
+    for key in ('train_end','valid_end'):
+        if state.get(key): c[key]=state[key]
+    return c
+
+
+def ensure_run(mode='full'):
+    """Resume the current source checkpoints; only reset downstream stages on a new run."""
+    if not STATE.exists(): start(mode); return
+    state=status()
+    if state.get('mode')!=mode or 'cleanup' in state.get('completed',[]): start(mode)
+    else: print(f'Resuming {mode}; committed source chunks are reused.')
+
+
+if __name__=='__main__':
+    import argparse
+    p=argparse.ArgumentParser(); p.add_argument('stage',choices=STAGES[:-1]); args=p.parse_args()
+    if args.stage=='ingest':
+        start(os.getenv('RADAR_MODE','sample'))
+    if args.stage=='transform':
+        cutoff=os.getenv('REVIEW_SNAPSHOT')
+        if not cutoff: raise ValueError('Airflow requires explicitly verified REVIEW_SNAPSHOT; otherwise use notebook 02.')
+        set_review_policy(cutoff,os.getenv('COMPLETE_REVIEW_COVERAGE','false').lower()=='true',os.getenv('RADAR_TRAIN_END') or None,os.getenv('RADAR_VALID_END') or None)
+    run(args.stage)

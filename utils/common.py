@@ -12,6 +12,8 @@ def config() -> dict:
     with open(os.getenv('RADAR_CONFIG', ROOT / 'utils/default.yaml')) as f:
         c = yaml.safe_load(f)
     c['mode'] = os.getenv('RADAR_MODE', c['mode'])
+    for key in ('train_end','valid_end'):
+        c[key] = os.getenv('RADAR_'+key.upper()) or c[key]
     c['review_snapshot'] = os.getenv('REVIEW_SNAPSHOT') or c['review_snapshot']
     coverage = os.getenv('COMPLETE_REVIEW_COVERAGE')
     if coverage is not None:

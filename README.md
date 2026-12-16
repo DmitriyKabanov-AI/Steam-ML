@@ -1,86 +1,84 @@
-# Steam Launch Radar
+# Steam Launch Radar — bounded-disk research pipeline
 
-## Problem
-A publisher wants to estimate game success before launch. An analyst wants to find similar games. This project builds a data pipeline, three ML tasks, and a search API. It is a retrospective study, not a proven pre-launch forecast.
+Predict a game's early Steam outcome and find similar games from their descriptions. The project is a retrospective ML prototype for publishers. It uses Python 3.11, Spark 3.5.5, ClickHouse 24.8, CatBoost, scikit-learn, Sentence Transformers, FastAPI, JupyterLab and optional Airflow.
 
 ## Architecture
+
 ```mermaid
 flowchart TD
- H[Hugging Face] --> I[Ingest]
- K[Kaggle] --> I
- I --> S[Spark profile and transform]
- S --> P[Parquet]
- P --> C[ClickHouse raw core marts]
- P --> M[Train and evaluate]
- M --> B[Model bundle]
- P --> E[Embedding index]
- E --> C
- C --> A[FastAPI]
- B --> A
- A --> D[HTML dashboard]
- O[Airflow] -. orchestrates .-> I
+  HF[Hugging Face games Parquet] --> G[Spark games profile]
+  K[Kaggle full and auxiliary ZIP members] --> R[HTTP Range 16 MiB]
+  R --> A[Arrow CSV batches 64 MiB]
+  A --> P[Temporary full-column Parquet]
+  P --> S[Spark full-column profile]
+  G --> S
+  S --> C[Atomic chunk checkpoint and label-window projection]
+  S --> D[Delete full-column Parquet]
+  C --> B[Spark hash bucket dedup and labels]
+  B --> H[Point-in-time history and compact features]
+  H --> M[Genre / hit / rating models]
+  H --> CH[ClickHouse serving tables]
+  M --> API[FastAPI and dashboard]
+  CH --> API
+  M --> E[Local encoder and embedding index]
+  E --> CH
+  API --> F[Verify before and after cleanup]
+  F --> X[Delete research datasets and caches]
 ```
 
-## Data and licenses
-- [FronkonGames Steam Games](https://huggingface.co/datasets/FronkonGames/steam-games-dataset): MIT, auto-converted Parquet. The current viewer shows about 155k rows. `About the game` is the actual description column.
-- [Steam Reviews](https://www.kaggle.com/datasets/kieranpoc/steam-reviews): review license and coverage must be verified on Kaggle before redistribution. No raw data is included.
-- [Fallback reviews](https://www.kaggle.com/datasets/forgemaster/steam-reviews-dataset): optional, not automatically substituted.
+## Data and scope
 
-## Run with JupyterLab
-Use Docker Compose v2 with BuildKit. For a new installation, copy `.env.example` to `.env`. Set the ClickHouse password, Jupyter token, and host ports. Do not commit `.env`. Keep the existing `.env` when applying the notebook update.
+- [FronkonGames Steam Games Dataset](https://huggingface.co/datasets/FronkonGames/steam-games-dataset), MIT as listed by the source. Pin the real Parquet revision.
+- [100M+ Steam Reviews](https://www.kaggle.com/datasets/kieranpoc/steam-reviews), MIT as reported by Kaggle in the user's run. Read every CSV member. Only `all_reviews/all_reviews.csv` is used for model labels.
+- [Steam Reviews Dataset](https://www.kaggle.com/datasets/forgemaster/steam-reviews-dataset), auxiliary analysis only. Check its source license before redistribution. The data are not included in this repository.
 
-For an existing running installation, copy the update files into the project and run once:
+The observed file list from the user's Kaggle query contains 40.22 GiB uncompressed in the primary archive and about 4.95 GiB in the auxiliary archive. These are source listing sizes, not new measured results. All CSV members are scanned. Sources can overlap; their summed row counts are not a unique review count. Actual schemas and missing values are reported in `docs/reports/profile.json`. Review text and all other original fields are temporarily present in a full-column Parquet chunk for Spark profiling. Full text is not retained for training. If a primary required field is missing, stop and show the actual schema. No synthetic data and no substitution.
 
-```sh
+## Storage design
+
+- HTTP Range reads at most 16 MiB per network block. It requires HTTP 206 and validates the requested range and archive identity. IPv4 only for Kaggle requests. Bounded retries. A complete ZIP is never saved locally.
+- Arrow reads 64 MiB CSV blocks. Four batches form one transient Parquet chunk (roughly 256 MiB uncompressed; exact size depends on record boundaries). Spark reads all its columns and rows, counts missing values and character lengths, and profiles recognized dates/votes. The full-column chunk is deleted after successful processing. Only necessary main-source rows from the first 365 days after a known release are retained as a typed, ZSTD Parquet projection; no review sampling during ingestion.
+- Each chunk commits its statistics and projection together by directory rename. Checkpoints are pinned to source member CRC, size, schema, game revision and chunk policy. Full member reading verifies ZIP CRC. On interrupted member retry, decompression replays from the start; committed batches are skipped after checking their row counts. Completed members are reused. It is not random-access resume within a deflate stream.
+- Hash buckets (32) hold each game in one partition family. Spark processes one bucket at a time for exact `(app_id, review_id)` dedup within the selected label window. Conflicting duplicate labels stop execution. Compact game-level counts are retained. The auxiliary sources are never merged into training labels.
+- The disk guard checks before large steps and polls during notebook subprocesses. Default reserve: 5 GiB; it stops near the reserve. This is a conservative guard, **not an absolute filesystem quota**. Actual projection size, Spark spill, external processes and separate Docker volume filesystems affect capacity. If it stops, free disk and resume. Old raw files from previous versions are ignored and require user-approved deletion.
+- `sample` selects 5% of eligible games by stable hash only after the complete review scan; `full` selects all eligible games. Notebook 00 defaults to `full` independently of `.env`.
+
+## Run on the existing server
+
+Keep the current `.env` (Kaggle, ClickHouse, Jupyter secrets and local ports). Do not commit it. The patch uses the existing runtime images and mount `.:/app`. After applying files, refresh notebook and API once:
+
+```bash
+cd /opt/Steam-ML
 docker compose up -d --no-build --force-recreate notebook api
 ```
 
-For a new installation, run `docker compose up -d --build` instead.
+For a fresh deployment, copy `.env.example` to `.env`, set secrets, then `docker compose up -d --build`. Run only one research notebook/process at a time. Airflow is optional and must not run concurrently; its manual DAG uses the same stage lock and requires a verified cutoff in `.env`.
 
-Open JupyterLab at `http://10.11.10.204:18478/` (or your configured bind address and port). Use the token from `.env`. Open `models/notebooks/` and run the notebooks in order. All research steps run from notebook cells. No terminal commands are needed for downloading, transforming, training, evaluating, publishing or deleting datasets. The notebooks call the same reusable Python modules as Airflow.
+Open JupyterLab: `http://10.11.10.204:18478/lab/tree/models/notebooks`. Use Python 3 and Run All Cells on one notebook at a time.
 
-| Notebook | Purpose |
+| Notebook | Work |
 |---|---|
-| `00_download_data.ipynb` | Set sample or full mode; fetch real data. Enter Kaggle credentials in a hidden prompt if needed. |
-| `01_data_profile_eda.ipynb` | Inspect schemas, rows, nulls and dates. |
-| `02_spark_features_clickhouse.ipynb` | Enter the verified review cutoff; create labels and temporal features; load ClickHouse. |
-| `03_genre_classification.ipynb` | Train TF-IDF and embedding-based genre models. |
-| `04_hit_classification.ipynb` | Train and calibrate CatBoost hit classifier. |
-| `05_rating_regression.ipynb` | Train CatBoost rating regressor and compare with genre baseline. |
-| `06_evaluation_publish.ipynb` | Combine model artifacts; write measured reports; build the search index; check the API. |
-| `07_cleanup_datasets.ipynb` | Preview disk usage; explicitly confirm local dataset deletion; check serving after cleanup. |
+| 00 | Complete source scan, temporary full-column Parquet, Spark per-chunk EDA, checkpoints |
+| 01 | Actual schemas, missing data, sizes, dates, vote and year profiles for every CSV member |
+| 02 | Explicit time policy, Spark bucket dedup, labels, history features, leakage checks, ClickHouse |
+| 03 | Genre classification: TF-IDF and text embeddings |
+| 04 | Hit classifier, validation calibration, SHAP |
+| 05 | Wilson rating regression, genre baseline, SHAP |
+| 06 | Actual metrics, local model bundle and encoder, semantic search, API checks |
+| 07 | Preview and confirm cleanup, check serving before and after |
 
-The notebook run status is saved in `spark-state/notebook-run.json`. A failed stage can be repeated. Repeating an earlier stage invalidates later stage status. Edit `utils/default.yaml` in JupyterLab before repeating the transform if thresholds need changes. Notebook mode and snapshot settings are saved in the run state, not in `.env`; a separate Airflow run still uses its own environment and config. Kaggle credentials entered in notebook prompts are passed only to the download process.
+### Time policy (required before notebook 02)
 
-The profile scans the full input, even in sample mode. Allow disk space for the archive, extracted reviews, and Spark spill. Sample mode keeps all reviews for a deterministic 5% of games. The search index covers the selected subset in sample mode. Verify the review collection cutoff; do not infer it from the last review date. Keep `COMPLETE_REVIEW_COVERAGE=False` unless missing games are known to have no reviews.
+Keep the 12-month maturity requirement. The default split remains train before 2022, validation 2022, test 2023 onward. A 2023 review cutoff makes that test impossible; choose an explicitly justified historical split (for example train before 2021, validation 2021, test 2022) or obtain a newer source. No automatic date or threshold changes. Enter a verified collection/analysis cutoff and evidence in notebook 02. An observed maximum review timestamp is not proof of complete coverage. With coverage false, games with no observed reviews in the window have unknown labels, not zero labels. Review labels can enter historical target features only after their window closes. The notebook verifies feature allowlist and actual sampled point-in-time history. Current metadata are not guaranteed to be pre-release snapshots.
 
-The notebook container inherits the engine memory and CPU limits unless `JUPYTER_MEM_LIMIT` or `JUPYTER_CPUS` is set in `.env`. With the server settings, it has a 27 GB limit, 8 CPU limit and an 18 GB Spark driver. For a 16 GB laptop, use the smaller engine and Spark limits in `.env`. Each compute stage runs in a separate process to release Spark and ML memory on exit. Run only one notebook stage at a time; do not trigger the Airflow DAG while a notebook is running. Airflow remains available for batch automation.
+## Serving and final cleanup
 
-The last notebook requires the text `DELETE DATASETS`. It removes local raw and processed datasets, notebook Spark scratch space and temporary training artifacts. It preserves `models/artifacts/bundle.joblib`, `prediction_history.parquet`, reports, the encoder cache and ClickHouse data. The dashboard can still serve predictions and search. Raw reviews stored in ClickHouse still use disk space. Download the datasets again to retrain after cleanup. Do not force-stop the kernel during a compute stage or cleanup.
+Dashboard: `http://10.11.10.204:18476/`. Swagger: `/docs`. Airflow: `http://10.11.10.204:18477/`.
 
-Dashboard: `http://10.11.10.204:18476/`; API docs: `/docs`; Airflow: `http://10.11.10.204:18477/`. Ports follow `.env`. Stop with `docker compose down`; do not remove database volumes unless you want to delete their contents.
+The raw ClickHouse review table is not populated by this pipeline. `core.games` keeps compact game-level values for genre/developer marts; `marts.embeddings` is the searchable vector index. MergeTree ordering uses `(release_date,app_id)` for analytics and `app_id` for embeddings. Stage tables are exchanged to avoid duplicate inserts. The model bundle contains the classifier, calibrator, regressor and genre model. `models/artifacts/encoder` contains the local text encoder and tokenizer. `prediction_history.parquet` is a compact serving feature artifact, not raw reviews. It is necessary for the API to compute history for a new release. `docs/reports` keeps actual metrics, source profiles and SHAP graphs.
 
-## ML and leakage
-Hit default: at least 500 reviews and 80% positive in 90 days. The threshold is provisional until the training-only distribution is measured. Wilson lower bound is the rating target. Unreviewed games have no defined rating. Games within 12 months of review snapshot are removed. Demo and playtest exclusion uses title matching, not a verified app type. Release dates use the current metadata. Historical prices, genre tags and descriptions may have changed. The project does not claim strict historical metadata availability.
+Notebook 07 previews and, only after explicit `DELETE DATASETS`, removes raw and processed data (including checkpoints), model training intermediates, source/model download cache and Spark scratch. It also truncates the legacy `raw.reviews` table and removes staging tables. It checks API predictions and search before and after cleanup. Keep ClickHouse serving tables and final weights/artifacts. The next research run must read the source again. Do not run cleanup while another workload is active.
 
-Train releases before 2022, validation 2022, test 2023 onward. Labels must mature before the next split starts; the run fails if the mature validation cohort is too small. History excludes same-day releases and labels that mature on or after prediction day. In sample mode history uses the sampled games only. Unmatched review games are excluded from supervised training unless coverage is explicitly confirmed. Review edits and partial coverage can bias labels. Genre classifier uses only description. Hit and rating models use allowed metadata and description length. Calibration uses logistic regression on raw validation scores. SHAP explains raw model outputs, not calibrated probabilities.
+## Measured results
 
-## Storage
-ClickHouse uses MergeTree. Review order `(app_id, created, review_id)` supports time-window scans for a game. Core order `(release_date, app_id)` supports time filters. Embedding order `app_id` supports lookup; cosine distance is an exact scan. Views aggregate genre and developer data. Staging tables are replaced with EXCHANGE TABLES to avoid duplicates on reruns. Raw reviews in ClickHouse are cleaned, window-filtered records, not the full original dump; the original files remain on disk. No multi-table transaction is claimed.
-
-## Results
-See [metrics](docs/reports/metrics.md), [profile](docs/reports/profile.md), and [resume bullets](docs/reports/resume.md). No real training run has been completed in this development environment. The notebooks generate these reports after successful execution.
-
-| Task | Baseline | Model |
-|---|---|---|
-| Genre F1 | [уточнить: метрика] | [уточнить: метрика] |
-| Hit PR-AUC | [уточнить: метрика] | [уточнить: метрика] |
-| Rating MAE | [уточнить: метрика] | [уточнить: метрика] |
-
-SHAP files are generated in `docs/reports/`. Example query (not a measured result): `/search?q=cozy%20farming%20game`. Find a title with `/lookup?q=...`, then use `/similar/{app_id}`.
-
-## Limits and next steps
-Only Steam games are covered. The data is a snapshot and has survival bias. A review may have been edited after its creation. Historical store snapshots and review collection manifests are needed for a strict production forecast. Improve full-mode storage by using partitioned Parquet, audit app type and source coverage, and add retrieval relevance judgments, monitoring and versioned artifact publication.
-
-## Repository layout
-`airflow/scripts` contains the DAG. `scripts` contains all executable pipeline and API modules. `utils` contains shared code and configuration. `db/init` contains SQL. `frontend/src` contains the web UI. `models/notebooks` contains the complete interactive research workflow. `docs/reports` contains reports. `spark` and `spark-state` are reserved for Spark settings and local state. One multi-stage Dockerfile builds runtime and Airflow images.
+No production data run was completed in the development environment. The actual metrics are generated by notebook 06 in `docs/reports/metrics.md`. No figures are invented. The current snapshot is retrospective, Steam-only, and subject to source coverage and survival bias. More recent verified review snapshots and archived pre-release metadata would improve the study.

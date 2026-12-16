@@ -62,8 +62,6 @@ def train_genres():
     c=config()
     a,b=pd.Timestamp(c['train_end']),pd.Timestamp(c['valid_end'])
     cat=pd.read_parquet(CORE/'catalog'); cat.release_date=pd.to_datetime(cat.release_date)
-    if c['mode']=='sample':
-        cat=cat[cat.app_id.isin(pd.read_parquet(CORE/'features',columns=['app_id']).app_id)]
     gt=cat[cat.release_date<a]; ge=cat[cat.release_date>=b]
     if gt.empty or ge.empty:
         raise ValueError('Empty genre train/test split')
@@ -73,6 +71,10 @@ def train_genres():
     enc=embedder(); et=enc.encode(gt.description.tolist(),normalize_embeddings=True,show_progress_bar=True); ee=enc.encode(ge.description.tolist(),normalize_embeddings=True,show_progress_bar=True)
     gm=OneVsRestClassifier(LogisticRegression(max_iter=500)).fit(et,yt)
     metrics={'genre_tfidf':genre_metrics(ye,base.predict(ex),mlb.classes_), 'genre_embeddings':genre_metrics(ye,gm.predict(ee),mlb.classes_)}
+    from utils.streaming import guard, MIB
+    guard(256*MIB)
+    STAGING.mkdir(exist_ok=True, parents=True)
+    enc.save_pretrained(str(STAGING/'encoder'))
     _save_task('genres', {'genre_model':gm,'genre_labels':mlb}, metrics)
 
 
@@ -111,7 +113,7 @@ def finalize():
         bundle.update(result['models']); metrics.update(result['metrics'])
     # The API needs historical release and mature label events after raw data cleanup.
     columns=['release_date','label_available','developers','publishers','genres','rating','hit']
-    history=pd.read_parquet(CORE/'games',columns=columns)
+    history=pd.read_parquet(CORE/'history_games',columns=columns)
     if history.empty:
         raise ValueError('Cannot publish empty prediction history')
     tmp_history=ART/'prediction_history.tmp.parquet'
