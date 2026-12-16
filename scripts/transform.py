@@ -18,7 +18,7 @@ def profile(df):
     values = df.agg(F.count('*').alias('rows'), *[F.count(F.when(F.col(x).isNull(),1)).alias(x) for x in df.columns]).first().asDict()
     return {'rows':values.pop('rows'),'null_counts':values,'schema':df.schema.jsonValue()}
 
-def main():
+def main(profile_only=False, skip_profile=False):
     c=config()
     s=(SparkSession.builder.master(os.getenv('SPARK_MASTER','local[4]')).appName('steam-radar').config('spark.sql.session.timeZone','UTC').config('spark.sql.shuffle.partitions',os.getenv('SPARK_SHUFFLE_PARTITIONS','32')).getOrCreate())
     try:
@@ -29,15 +29,25 @@ def main():
         if all(p.endswith('.parquet') for p in files): r=s.read.parquet(*files)
         elif all(p.endswith(('.csv','.csv.gz')) for p in files): r=s.read.option('header',True).option('multiLine',True).option('escape','"').csv(files)
         else: raise ValueError('Mixed review formats: select one source')
-        report={'games':profile(g),'reviews':profile(r)}
-        REPORT.mkdir(exist_ok=True)
-        def save(): (REPORT/'profile.json').write_text(json.dumps(report,indent=2,default=str))
-        save()
+        REPORT.mkdir(exist_ok=True, parents=True)
+        profile_path = REPORT / 'profile.json'
+        if skip_profile:
+            if not profile_path.is_file():
+                raise FileNotFoundError('Run the profile notebook first')
+            report = json.loads(profile_path.read_text())
+        else:
+            report={'games':profile(g),'reviews':profile(r)}
+            profile_path.write_text(json.dumps(report,indent=2,default=str))
         mapping={'AppID':'app_id','Name':'name','Release date':'release_date','About the game':'description','Genres':'genres','Categories':'categories','Developers':'developers','Publishers':'publishers','Initial price':'price','Required age':'required_age','Supported languages':'languages','Windows':'windows','Mac':'mac','Linux':'linux','Positive':'snapshot_positive','Negative':'snapshot_negative'}
         g=g.select(*[F.col(resolve(g.columns,[k])).alias(v) for k,v in mapping.items()]).withColumn('release_date',F.to_date(F.col('release_date'),'MMM d, yyyy')).withColumn('app_id',F.col('app_id').cast('long'))
-        report['games_dates']=g.agg(F.min('release_date').alias('min'),F.max('release_date').alias('max'),F.avg(F.when((F.col('snapshot_positive')+F.col('snapshot_negative'))==0,1.0).when((F.col('snapshot_positive')+F.col('snapshot_negative'))>0,0.0)).alias('zero_review_share')).first().asDict()
+        if not skip_profile:
+            report['games_dates']=g.agg(F.min('release_date').alias('min'),F.max('release_date').alias('max'),F.avg(F.when((F.col('snapshot_positive')+F.col('snapshot_negative'))==0,1.0).when((F.col('snapshot_positive')+F.col('snapshot_negative'))>0,0.0)).alias('zero_review_share')).first().asDict()
         r=r.select(*[F.col(resolve(r.columns,v)).alias(k) for k,v in ALIASES.items()]).withColumn('app_id',F.col('app_id').cast('long')).withColumn('created',F.to_timestamp(F.from_unixtime(F.col('created').cast('long')))).withColumn('positive',F.lower(F.col('positive').cast('string')))
-        report['review_dates']=r.agg(F.min('created').alias('min'),F.max('created').alias('max')).first().asDict(); save()
+        if not skip_profile:
+            report['review_dates']=r.agg(F.min('created').alias('min'),F.max('created').alias('max')).first().asDict()
+            profile_path.write_text(json.dumps(report,indent=2,default=str))
+        if profile_only:
+            return
         if not c['review_snapshot']: raise ValueError('Set verified REVIEW_SNAPSHOT after inspecting docs/reports/profile.json')
         date.fromisoformat(c['review_snapshot'])
         if not 1 <= c['horizon_days'] <= 365: raise ValueError('horizon_days must be 1..365')
@@ -58,4 +68,11 @@ def main():
         from utils.history import spark_history
         spark_history(g).write.mode('overwrite').parquet(str(CORE/'features'))
     finally: s.stop()
-if __name__=='__main__': main()
+if __name__=='__main__':
+    import argparse
+    parser = argparse.ArgumentParser()
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument('--profile-only', action='store_true')
+    group.add_argument('--skip-profile', action='store_true')
+    args = parser.parse_args()
+    main(profile_only=args.profile_only, skip_profile=args.skip_profile)

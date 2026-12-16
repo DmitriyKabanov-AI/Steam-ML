@@ -15,7 +15,9 @@ def enc():
     from utils.search import encoder
     return encoder()
 @app.get('/health')
-def health(): return {'status':'ok','model_ready':(ART/'bundle.joblib').exists()}
+def health():
+    return {'status':'ok','model_ready':(ART/'bundle.joblib').exists(),
+            'prediction_history_ready':(ART/'prediction_history.parquet').is_file()}
 @app.get('/')
 def dashboard(): return FileResponse(ROOT/'frontend/src/index.html')
 @app.get('/search')
@@ -41,7 +43,13 @@ class Game(BaseModel):
 def predict(game:Game):
     if not (ART/'bundle.joblib').exists(): raise HTTPException(503,'Train the models first')
     bundle=joblib.load(ART/'bundle.joblib'); row=game.model_dump(); d=pd.Timestamp(game.release_date)
-    hist=pd.read_parquet(CORE/'games'); hist.release_date=pd.to_datetime(hist.release_date); hist.label_available=pd.to_datetime(hist.label_available)
+    # Prefer the published compact history, which survives dataset cleanup.
+    history_path = ART/'prediction_history.parquet'
+    if not history_path.exists():
+        history_path = CORE/'games'
+    if not history_path.exists():
+        raise HTTPException(503, 'Prediction history missing; publish the models first')
+    hist=pd.read_parquet(history_path); hist.release_date=pd.to_datetime(hist.release_date); hist.label_available=pd.to_datetime(hist.label_available)
     for key in GROUPS:
         vals=[]
         for entity in set(x.strip().lower() for x in row[key].split(',') if x.strip()):

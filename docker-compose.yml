@@ -87,6 +87,7 @@ services:
     environment:
       <<: *env
       JUPYTER_TOKEN: ${JUPYTER_TOKEN:?Set JUPYTER_TOKEN}
+      SPARK_LOCAL_DIRS: /app/spark-state/notebook-tmp
     command:
       - jupyter
       - lab
@@ -98,8 +99,8 @@ services:
       - --ServerApp.allow_remote_access=True
     ports:
       - "${SERVER_BIND_IP}:${JUPYTER_HOST_PORT}:8888"
-    mem_limit: ${JUPYTER_MEM_LIMIT:-5g}
-    cpus: 1
+    mem_limit: ${JUPYTER_MEM_LIMIT:-${ENGINE_MEM_LIMIT:-8g}}
+    cpus: ${JUPYTER_CPUS:-${ENGINE_CPUS:-4}}
     depends_on:
       clickhouse:
         condition: service_healthy

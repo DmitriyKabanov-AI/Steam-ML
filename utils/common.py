@@ -13,8 +13,11 @@ def config() -> dict:
         c = yaml.safe_load(f)
     c['mode'] = os.getenv('RADAR_MODE', c['mode'])
     c['review_snapshot'] = os.getenv('REVIEW_SNAPSHOT') or c['review_snapshot']
-    if os.getenv('COMPLETE_REVIEW_COVERAGE') == 'true':
-        c['complete_review_coverage'] = True
+    coverage = os.getenv('COMPLETE_REVIEW_COVERAGE')
+    if coverage is not None:
+        if coverage.lower() not in ('true', 'false'):
+            raise ValueError('COMPLETE_REVIEW_COVERAGE must be true or false')
+        c['complete_review_coverage'] = coverage.lower() == 'true'
     return c
 
 def client():
