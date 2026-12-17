@@ -60,6 +60,18 @@ services:
     depends_on:
       clickhouse:
         condition: service_healthy
+  # Explicit one-shot frontend build/publish. Never starts Airflow or ClickHouse.
+  frontend:
+    profiles: [frontend]
+    image: steam-launch-radar-frontend:1.0
+    build:
+      context: ./radar
+      dockerfile: ../Dockerfile
+      target: frontend
+    volumes:
+      - ./radar/served-v2:/publish
+    network_mode: none
+    restart: 'no'
   airflow:
     <<: *runtime
     image: steam-launch-radar-airflow:1.0

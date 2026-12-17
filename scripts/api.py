@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from utils.common import ROOT, ART, CORE, client
 from utils.matrix import matrix, GROUPS
@@ -22,8 +23,19 @@ def health():
     return {'status':'ok','model_ready':(ART/'bundle.joblib').exists(),
             'prediction_history_ready':(ART/'prediction_history.parquet').is_file(),
             'local_encoder_ready':(ART/'encoder/modules.json').is_file()}
+# The frontend publisher writes assets first and atomically switches index.html.
+# /app is bind-mounted; subsequent frontend updates require no API restart.
+RADAR_DIST = ROOT / 'radar' / 'served-v2'
+
 @app.get('/')
-def dashboard(): return FileResponse(ROOT/'frontend/src/index.html')
+def dashboard():
+    index = RADAR_DIST / 'index.html'
+    if not index.is_file():
+        index = ROOT / 'frontend' / 'src' / 'index.html'
+    return FileResponse(index, headers={'Cache-Control': 'no-cache'})
+
+app.mount('/assets', StaticFiles(directory=RADAR_DIST / 'assets', check_dir=False),
+          name='radar_assets')
 @app.get('/search')
 def search(q:str=Query(min_length=1,max_length=4000),k:int=Query(10,ge=1,le=50)):
     from utils.search import search as run
@@ -118,6 +130,7 @@ def dashboard_overview():
         'source_game_rows': profile.get('games', {}).get('rows'),
         'review_dates': profile.get('review_dates'),
         'label_summary': profile.get('label_summary'),
+        'steam_update': profile.get('steam_update'),
         'health': health(),
     }
 
