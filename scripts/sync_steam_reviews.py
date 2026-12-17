@@ -14,7 +14,7 @@ from pathlib import Path
 from utils.common import ROOT, CORE, RAW, ART, REPORT, client, config
 from utils.notebook_workflow import _lock, serving_check
 from utils.streaming import guard, MIB, GIB, atomic_json
-from utils.steam_api import SteamReviews, SteamUnavailable, timestamp
+from utils.steam_api import SteamReviews, SteamUnavailable, SteamEmptyResponse, timestamp
 from utils.steam_refresh_state import BASELINE, retain_baseline, save_counts, reuse_counts, record_complete
 
 BASE = ROOT/'data/steam_update'
@@ -135,14 +135,17 @@ def probe(w,interval):
         for app,start,end in candidates:
             # Probe a short disjoint pair, so even popular titles stay inexpensive.
             mid=min(end,start+7*86400)
-            try: total,_=api.counts(app,start,mid)
-            except SteamUnavailable: continue
-            if not 0<total<=500: continue
-            first=api.verify_window(app,start,mid,500)
-            second_end=min(end,mid+7*86400)
-            n,p=api.counts(app,mid,second_end)
-            combined=api.counts(app,start,second_end)
-            if combined!=(first['total']+n,first['positive']+p): raise RuntimeError('Date windows not additive')
+            try:
+                total,_=api.counts(app,start,mid)
+                if not 0<total<=500: continue
+                first=api.verify_window(app,start,mid,500)
+                second_end=min(end,mid+7*86400)
+                n,p=api.counts(app,mid,second_end)
+                combined=api.counts(app,start,second_end)
+                if combined!=(first['total']+n,first['positive']+p): raise RuntimeError('Date windows not additive')
+            except SteamUnavailable as exc:
+                print(f'Probe candidate app {app} unavailable: {exc}',flush=True)
+                continue
             verified.append(first)
             print('Verified:',first,flush=True)
             if len(verified)>=2: break
@@ -154,7 +157,9 @@ def probe(w,interval):
 def collect(w,interval,limit=0):
     m=manifest(w)
     retain_baseline(w); save_counts(w)
-    if not (w/'probe.json').exists() or len(read(w/'probe.json')['verified'])<2: raise RuntimeError('Run the real API probe first')
+    if not (w/'probe.json').exists(): raise RuntimeError('Run the real API probe first')
+    controls=read(w/'probe.json')['verified']
+    if len(controls)<2: raise RuntimeError('Run the real API probe first')
     api=SteamReviews(interval); start=time.monotonic(); session_done=0
     try:
         with closing(connect(w)) as db:
@@ -167,6 +172,11 @@ def collect(w,interval,limit=0):
                     guard()
                     try:
                         n,p=api.counts(app,lo,hi); error=None
+                    except SteamEmptyResponse as exc:
+                        # If the endpoint is generally unhealthy, this raises before
+                        # the queue update/commit. Never cache an ambiguous zero.
+                        api.check_health(controls,exclude_app=app)
+                        n,p,error=None,None,str(exc)
                     except SteamUnavailable as exc:
                         n,p,error=None,None,str(exc)
                     db.execute('UPDATE queue SET n_reviews=?,n_positive=?,observed_at=?,error=? WHERE app_id=? AND observed_at IS NULL',(n,p,now(),error,app)); db.commit()
