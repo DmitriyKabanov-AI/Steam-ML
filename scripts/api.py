@@ -25,7 +25,7 @@ def health():
             'local_encoder_ready':(ART/'encoder/modules.json').is_file()}
 # The frontend publisher writes assets first and atomically switches index.html.
 # /app is bind-mounted; subsequent frontend updates require no API restart.
-RADAR_DIST = ROOT / 'radar' / 'served-v2'
+RADAR_DIST = ROOT / 'frontend' / 'dist'
 
 @app.get('/')
 def dashboard():

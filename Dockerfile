@@ -1,4 +1,4 @@
-# React build: Compose uses ./radar as this target's build context.
+# React build: Compose uses ./frontend as this target's build context.
 # Other targets keep the original repository-root build context.
 FROM node:22-alpine AS frontend-build
 WORKDIR /ui
@@ -10,8 +10,8 @@ RUN npm run build
 # One-shot publisher. No HTTP server, no exposed port, no ML runtime.
 FROM alpine:3.22 AS frontend
 COPY --from=frontend-build /ui/dist /dist
-COPY publish.sh /usr/local/bin/publish-radar
-ENTRYPOINT ["/bin/sh", "/usr/local/bin/publish-radar"]
+COPY publish.sh /usr/local/bin/publish-frontend
+ENTRYPOINT ["/bin/sh", "/usr/local/bin/publish-frontend"]
 
 FROM python:3.11-slim-bookworm AS runtime
 ENV PYTHONUNBUFFERED=1 PYTHONPATH=/app PIP_NO_CACHE_DIR=1 OMP_NUM_THREADS=2

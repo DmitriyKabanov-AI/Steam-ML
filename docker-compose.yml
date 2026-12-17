@@ -65,11 +65,11 @@ services:
     profiles: [frontend]
     image: steam-launch-radar-frontend:1.0
     build:
-      context: ./radar
+      context: ./frontend
       dockerfile: ../Dockerfile
       target: frontend
     volumes:
-      - ./radar/served-v2:/publish
+      - ./frontend/dist:/publish
     network_mode: none
     restart: 'no'
   airflow:
