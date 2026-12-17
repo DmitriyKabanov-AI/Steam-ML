@@ -15,11 +15,15 @@ def timestamp(day: date) -> int:
 
 
 class SteamUnavailable(RuntimeError):
-    """The app endpoint returned 404/410, not a confirmed zero."""
+    """App-specific unavailable or unverified result; never a confirmed zero."""
 
 
 class SteamEmptyResponse(SteamUnavailable):
     """Repeated HTTP 200 with an empty JSON object; review counts are unknown."""
+
+
+class SteamDataMismatch(SteamUnavailable):
+    """The response cannot establish trustworthy counts for this app/window."""
 
 
 class SteamReviews:
@@ -93,36 +97,89 @@ class SteamReviews:
                 delay = min(120, 2**(attempt+1))
                 print(f'Steam app {app_id}: empty JSON (review_type={review_type}); retry in {delay}s', flush=True)
                 time.sleep(delay); continue
+            def mismatch(reason):
+                return SteamDataMismatch(f'App {app_id}, review_type={review_type}, window=[{start},{end}): {reason}')
             if not isinstance(data, dict) or 'total_matching' not in data:
-                raise ValueError(f'App {app_id}, review_type={review_type}: unexpected Steam response keys: '
-                                 f'{list(data) if isinstance(data,dict) else type(data)}')
-            # Protobuf JSON may omit an empty repeated field; total_matching is mandatory here.
+                raise mismatch(f'unexpected Steam response keys: {list(data) if isinstance(data,dict) else type(data)}')
+            # Protobuf JSON may omit an empty repeated field; total_matching is mandatory.
             reviews = data.get('reviews', [])
-            if not isinstance(reviews,list): raise ValueError('Invalid reviews field')
+            if not isinstance(reviews,list): raise mismatch('invalid reviews field')
             total = data['total_matching']
-            if isinstance(total,bool) or not str(total).isdigit(): raise ValueError('Invalid total_matching')
+            if isinstance(total,bool) or not str(total).isdigit(): raise mismatch('invalid total_matching')
             for row in reviews:
-                stamp=int(row['timestamp_created'])
-                if not start <= stamp < end: raise ValueError('Steam returned a review outside the requested dates')
+                if not isinstance(row,dict): raise mismatch('invalid review record')
+                try: stamp=int(row['timestamp_created'])
+                except (KeyError,ValueError,TypeError,OverflowError): raise mismatch('invalid timestamp_created') from None
+                if not start <= stamp < end: raise mismatch('Steam returned a review outside the requested dates')
                 vote=row.get('voted_up',False)  # protobuf bool default is false
-                if not isinstance(vote,bool): raise ValueError('Invalid voted_up field')
-                if review_type and vote != (review_type==1): raise ValueError('Steam ignored review_type')
+                if not isinstance(vote,bool): raise mismatch('invalid voted_up field')
+                if review_type and vote != (review_type==1): raise mismatch('Steam ignored review_type')
             if len(reviews)>int(total) or (int(total)>0 and cursor=='*' and not reviews):
-                raise ValueError('Steam total/page mismatch')
+                raise mismatch('Steam total/page mismatch')
             return int(total),reviews,data.get('cursor')
         raise RuntimeError('Steam retries exhausted')
 
-    def counts(self, app_id: int, start: int, end: int) -> tuple[int,int]:
-        """Use documented query totals, not lifetime query_summary scores."""
+    def _filtered_counts(self, app_id, start, end):
         total,_,_=self.page(app_id,start,end,0)
         positive,_,_=self.page(app_id,start,end,1)
         negative,_,_=self.page(app_id,start,end,2)
         if total != positive+negative:
-            raise RuntimeError(f'App {app_id}: inconsistent totals ({total}, {positive}, {negative}); retry later')
+            raise SteamDataMismatch(f'App {app_id}: inconsistent totals ({total}, {positive}, {negative})')
         return total,positive
 
+    def _scan_all(self, app_id, start, end, cap=10000, expected=None):
+        """Bounded exact recovery: use only unfiltered pages for the same date window.
+
+        Keep IDs and vote booleans in memory; no review texts are saved. A changing
+        total, invalid ID, duplicate, incomplete cursor or over-cap result is unknown.
+        """
+        seen=set(); positive=0; cursor='*'; cursors={cursor}; total=None
+        for _ in range((cap+99)//100 + 1):
+            n,rows,nxt=self.page(app_id,start,end,0,cursor,100)
+            if total is None:
+                total=n
+                if expected is not None and total!=expected:
+                    raise SteamDataMismatch(f'App {app_id}: all-review total changed ({expected} -> {total})')
+                if not 0<total<=cap:
+                    # Do not resolve a contradictory response by inventing a zero.
+                    raise SteamDataMismatch(f'App {app_id}: fallback total {total} outside 1..{cap}')
+            if n!=total:
+                raise SteamDataMismatch(f'App {app_id}: total changed during fallback pagination')
+            for row in rows:
+                rid=str(row.get('recommendationid',''))
+                if not rid.isdigit() or int(rid)<=0 or rid in seen:
+                    raise SteamDataMismatch(f'App {app_id}: invalid/duplicate review ID during fallback')
+                seen.add(rid); positive+=int(row.get('voted_up',False))
+            if len(seen)>total:
+                raise SteamDataMismatch(f'App {app_id}: pagination exceeded total')
+            if len(seen)==total:
+                return total,positive
+            if not rows or not isinstance(nxt,str) or not nxt or nxt in cursors:
+                raise SteamDataMismatch(f'App {app_id}: fallback cursor ended/repeated before all reviews')
+            cursors.add(nxt); cursor=nxt
+        raise SteamDataMismatch(f'App {app_id}: fallback page budget exhausted')
+
+    def counts(self, app_id: int, start: int, end: int, *, allow_fallback=True) -> tuple[int,int]:
+        """Use validated filtered totals, or recover from unfiltered pages on local errors."""
+        if not allow_fallback:
+            return self._filtered_counts(app_id,start,end)
+        # The unfiltered response is a necessary anchor. If it is untrustworthy,
+        # leave the app unknown rather than trying to infer a total from filters.
+        total,_,_=self.page(app_id,start,end,0)
+        try:
+            positive,_,_=self.page(app_id,start,end,1)
+            negative,_,_=self.page(app_id,start,end,2)
+            if total!=positive+negative:
+                raise SteamDataMismatch(f'App {app_id}: inconsistent totals ({total}, {positive}, {negative})')
+            return total,positive
+        except (SteamDataMismatch,SteamEmptyResponse) as exc:
+            print(f'Steam app {app_id}: {exc}; trying bounded all-review pagination',flush=True)
+            result=self._scan_all(app_id,start,end,expected=total)
+            print(f'Steam app {app_id}: recovered {result[0]} reviews, {result[1]} positive via pagination',flush=True)
+            return result
+
     def check_health(self, verified_windows, exclude_app):
-        """Check independent, previously verified nonempty windows after repeated empty JSON.
+        """Check independent, previously verified nonempty windows after repeated empty or contradictory responses.
 
         A healthy control demonstrates that the API still responds to the same
         date-filtered request family. It does not prove that the target app has
@@ -133,33 +190,22 @@ class SteamReviews:
             if app == exclude_app or not control.get('verified'):
                 continue
             try:
-                total, _ = self.counts(app, int(control['start']), int(control['end_exclusive']))
+                total, _ = self.counts(app, int(control['start']), int(control['end_exclusive']), allow_fallback=False)
             except SteamUnavailable as exc:
                 print(f'Steam health control app {app} unavailable: {exc}', flush=True)
                 continue
             if total > 0:
                 print(f'Steam health control OK: app {app}, {total} matching reviews', flush=True)
                 return
-        raise RuntimeError(f'Steam health check failed after empty response for app {exclude_app}; '
+        raise RuntimeError(f'Steam health check failed after invalid response for app {exclude_app}; '
                            'checkpoint retained; do not mark app as processed')
 
     def verify_window(self, app_id: int, start: int, end: int, cap=1500):
         """Compare summary to complete pagination on bounded, non-empty test windows."""
-        total,positive=self.counts(app_id,start,end)
+        total,positive=self.counts(app_id,start,end,allow_fallback=False)
         if not 0 < total <= cap:
             raise ValueError(f'Probe requires 1..{cap} matching reviews; got {total}. Choose another window.')
-        seen={}; cursor='*'; cursors={cursor}
-        for _ in range(cap+2):
-            n,rows,nxt=self.page(app_id,start,end,0,cursor,100)
-            if n!=total: raise RuntimeError('Probe count changed during paging')
-            if not rows: break
-            for row in rows:
-                rid=str(row['recommendationid']); vote=row.get('voted_up',False)
-                if not rid.isdigit() or rid in seen: raise RuntimeError('Duplicate/invalid review ID in probe')
-                seen[rid]=vote
-            if len(seen)==total: break
-            if not nxt or nxt in cursors: raise RuntimeError('Probe cursor ended or repeated prematurely')
-            cursors.add(nxt); cursor=nxt
-        if len(seen)!=total or sum(seen.values())!=positive:
-            raise RuntimeError('Steam date-filtered summary did not match pagination')
+        scanned=self._scan_all(app_id,start,end,cap=cap,expected=total)
+        if scanned!=(total,positive):
+            raise SteamDataMismatch(f'App {app_id}: Steam date-filtered summary did not match pagination')
         return {'app_id':app_id,'start':start,'end_exclusive':end,'total':total,'positive':positive,'verified':True}

@@ -14,7 +14,7 @@ from pathlib import Path
 from utils.common import ROOT, CORE, RAW, ART, REPORT, client, config
 from utils.notebook_workflow import _lock, serving_check
 from utils.streaming import guard, MIB, GIB, atomic_json
-from utils.steam_api import SteamReviews, SteamUnavailable, SteamEmptyResponse, timestamp
+from utils.steam_api import SteamReviews, SteamUnavailable, SteamEmptyResponse, SteamDataMismatch, timestamp
 from utils.steam_refresh_state import BASELINE, retain_baseline, save_counts, reuse_counts, record_complete
 
 BASE = ROOT/'data/steam_update'
@@ -136,13 +136,13 @@ def probe(w,interval):
             # Probe a short disjoint pair, so even popular titles stay inexpensive.
             mid=min(end,start+7*86400)
             try:
-                total,_=api.counts(app,start,mid)
+                total,_=api.counts(app,start,mid,allow_fallback=False)
                 if not 0<total<=500: continue
                 first=api.verify_window(app,start,mid,500)
                 second_end=min(end,mid+7*86400)
-                n,p=api.counts(app,mid,second_end)
-                combined=api.counts(app,start,second_end)
-                if combined!=(first['total']+n,first['positive']+p): raise RuntimeError('Date windows not additive')
+                n,p=api.counts(app,mid,second_end,allow_fallback=False)
+                combined=api.counts(app,start,second_end,allow_fallback=False)
+                if combined!=(first['total']+n,first['positive']+p): raise SteamDataMismatch(f'App {app}: date windows not additive')
             except SteamUnavailable as exc:
                 print(f'Probe candidate app {app} unavailable: {exc}',flush=True)
                 continue
@@ -172,7 +172,7 @@ def collect(w,interval,limit=0):
                     guard()
                     try:
                         n,p=api.counts(app,lo,hi); error=None
-                    except SteamEmptyResponse as exc:
+                    except (SteamEmptyResponse, SteamDataMismatch) as exc:
                         # If the endpoint is generally unhealthy, this raises before
                         # the queue update/commit. Never cache an ambiguous zero.
                         api.check_health(controls,exclude_app=app)
