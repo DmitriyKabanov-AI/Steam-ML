@@ -379,7 +379,7 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
 .choice > small { font-size: 11px }
 
 /* ---------- Predict ---------- */
-.split { display: grid; gap: 20px; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start }
+.split { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch }
 .split form { display: grid; gap: 16px }
 .split form > label { display: grid; gap: 6px; font-size: 13px; font-weight: 600 }
 .split form > label > input, .split form > label > textarea { font-weight: 400 }
@@ -396,13 +396,41 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
 .check-pill:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px }
 .form-actions { padding-top: 4px; border-top: 1px solid var(--line); padding-top: 14px }
 .share-status { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--up); animation: fade-in .25s var(--ease-out) both }
-.result-panel { position: sticky; top: 80px; text-align: center }
+.result-panel { display: flex; flex-direction: column; gap: 14px; text-align: left; min-height: 100% }
+.result-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 14px; align-items: stretch; animation: fade-in .3s var(--ease-out) both }
+.gauge-box { display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; min-width: 0 }
+.summary-side { display: grid; gap: 10px; min-width: 0 }
+.rating-box strong span { font-size: 14px; color: var(--muted); font-weight: 600; margin-left: 4px }
+.rating-meter { display: block; height: 6px; border-radius: 6px; background: var(--surface-3); overflow: hidden; margin: 2px 0 }
+.rating-meter i { display: block; height: 100%; border-radius: 6px; background: var(--accent); transition: width .6s var(--ease-out); animation: bar-in .8s var(--ease-out) both }
+.genre-box { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px }
+.genre-box .tag-row { gap: 6px }
+.explain { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; border-top: 1px solid var(--line); padding-top: 14px }
+.explain-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap }
+.explain-head h3 { margin: 0 }
+.factors { display: flex; flex-direction: column; gap: 10px; flex: 1 }
+.result-panel .factor-bars li { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 62px; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); animation: fade-in .35s var(--ease-out) both; animation-delay: calc(var(--i) * 45ms) }
+.factor-name { color: var(--ink); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.factor-track { position: relative; height: 8px; border-radius: 8px; background: var(--surface-3); overflow: hidden }
+.factor-track i { position: absolute; top: 0; bottom: 0; left: 0; width: var(--w); border-radius: 8px; background: #1f9d74; animation: bar-in .7s var(--ease-out) both; animation-delay: calc(var(--i) * 45ms + 80ms) }
+@keyframes bar-in { from { width: 0 } }
+.factor-bars li.down .factor-track i { background: #e0475c }
+.factor-value { text-align: right; font-weight: 650; font-size: 13px; font-variant-numeric: tabular-nums }
+.factor-bars li.up .factor-value { color: var(--up) }
+.factor-bars li.down .factor-value { color: #e0475c }
+.result-panel .factor-note { color: var(--muted) }
+.result-foot { margin-top: auto; display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 12px }
+.result-foot p { margin: 0 }
+.result-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; padding: 24px 12px; border: 1px dashed var(--line); border-radius: 12px; background: var(--surface-2) }
+.result-empty p { max-width: 36ch; margin: 0; color: var(--muted) }
+.empty-gauge { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; color: var(--accent); background: var(--accent-soft, var(--surface)); border: 1px solid var(--line); animation: pulse-soft 2.4s ease-in-out infinite }
+@keyframes pulse-soft { 50% { transform: scale(1.06) } }
 .result-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; text-align: left; min-height: 28px }
 .live-pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); padding: 3px 10px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--line); animation: fade-in .2s var(--ease-out) both }
 .live-pill .spinner { width: 12px; height: 12px }
 .live-pill.ok { color: var(--up) }
 .result-panel .echart { transition: opacity .25s, filter .25s }
-.result-panel.is-loading .echart, .result-panel.is-loading .rating-box, .result-panel.is-loading .factor-list { opacity: .45; filter: saturate(.4) }
+.result-panel.is-loading .echart, .result-panel.is-loading .rating-box, .result-panel.is-loading .factor-list, .result-panel.is-loading .factor-bars, .result-panel.is-loading .genre-box { opacity: .45; filter: saturate(.4) }
 .result-def { font-size: 12px }
 .result-empty { padding: 4px 8px 8px }
 .result-panel ul { padding: 0; list-style: none; text-align: left; margin: 0 }
@@ -558,7 +586,7 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
   h1 { font-size: 24px }
   .home-copy h1 { font-size: 30px }
   .split { grid-template-columns: 1fr }
-  .result-panel { position: static }
+  .result-summary { grid-template-columns: 1fr }
   .kpi-grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .panel, article { padding: 16px }
   .game-card { padding: 0 }
@@ -602,4 +630,5 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
   button:hover, .button:hover, .game-card:hover, .lab-metric:hover, .chip:hover { transform: none }
   .rippling::after { display: none }
   .split-track { animation: none }
+  .empty-gauge { animation: none }
 }
