@@ -1,0 +1,22 @@
+# Steam Launch Radar: default configuration (server profile).
+# Every key can be overridden by an environment variable, see docker-compose.yml x-env.
+# RADAR_CONFIG points here inside the containers (/app/config/default.yaml).
+
+mode: sample                          # RADAR_MODE: sample | full
+seed: 42                              # SEED
+sample_percent: 5                     # SAMPLE_PERCENT (stable game hash share in sample mode)
+
+train_end: "2022-01-01"               # RADAR_TRAIN_END
+valid_end: "2023-01-01"               # RADAR_VALID_END
+
+review_snapshot: ""                   # REVIEW_SNAPSHOT: verified review cutoff, YYYY-MM-DD (empty = not set)
+complete_review_coverage: false       # COMPLETE_REVIEW_COVERAGE: true | false
+
+horizon_days: 90                      # HORIZON_DAYS: label maturity window
+hit_min_reviews: 500                  # HIT_MIN_REVIEWS
+hit_min_positive: 0.8                 # HIT_MIN_POSITIVE
+min_rating_reviews: 1                 # MIN_RATING_REVIEWS
+
+review_dataset: kieranpoc/steam-reviews   # REVIEW_DATASET (Hugging Face)
+embedding_model: sentence-transformers/all-MiniLM-L6-v2  # EMBEDDING_MODEL
+hf_revision: ""                       # HF_REVISION (pin a dataset/model revision; empty = latest)
