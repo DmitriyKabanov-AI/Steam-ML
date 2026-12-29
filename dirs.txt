@@ -1,5 +1,6 @@
 ﻿C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar>
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\airflow
+C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\config
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\data
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\db
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\docs

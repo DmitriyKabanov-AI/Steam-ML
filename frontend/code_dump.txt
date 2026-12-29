@@ -1,17 +1,18 @@
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: .dockerignore
-### SIZE: 80 B   MODIFIED: 2026-12-18 10:30:17
+### SIZE: 88 B   MODIFIED: 2026-12-16 20:08:53
 ════════════════════════════════════════════════════════════════════════
 
-node_modules
-dist
 .env
 .env.*
-!.env.example
+data
+models/artifacts
 .git
-Dockerfile
-nginx.conf.template
+__pycache__
+
+spark-state/*
+!spark-state/.gitkeep
 
 
 ════════════════════════════════════════════════════════════════════════

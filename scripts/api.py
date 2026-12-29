@@ -4,6 +4,17 @@ Serves the single-page dashboard, the analytics routes (attached from
 utils.analytics.api as /api/v1/*, /ready, /metrics) and the original
 mart/search/live-scoring endpoints. No training and no writes at request time.
 
+Frontend contract (frontend/src):
+  GET  /health                      -> {status, model_ready, prediction_history_ready, local_encoder_ready}
+  GET  /dashboard/overview          -> live counts + profile.json + review_policy.json + label_summary
+  GET  /dashboard/market            -> {annual, genres, saturation, developers}
+  GET  /dashboard/search-bounds     -> {min_year, max_year}   (year-picker bounds)
+  GET  /dashboard/metrics           -> docs/reports/metrics.json
+  GET  /dashboard/shap/{task}       -> docs/reports/shap_{task}.png
+  GET  /search?q=&k=  /lookup?q=&k=  /similar/{app_id}?k=
+  POST /predict                     -> hit probability, Wilson interval, rating, genres, SHAP
+  GET  /trends  /developers         -> legacy mart endpoints
+
 Run: uvicorn scripts.api:app --host 0.0.0.0 --port 8000
 """
 
@@ -11,6 +22,7 @@ from __future__ import annotations
 
 import json
 import math
+import traceback
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -19,13 +31,13 @@ from typing import Any
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from utils.analytics.api import attach
 from utils.analytics.core import FEATURES, matrix
-from utils.common import ART, REPORT, ROOT, client
+from utils.common import ART, REPORT, ROOT, client, config
 from utils.search import encoder, search as vector_search
 
 FRONTEND = ROOT / "frontend"
@@ -35,6 +47,12 @@ ENCODER_OK = ART / "encoder" / "modules.json"
 
 app = FastAPI(title="Steam Launch Radar", version="1.0")
 attach(app)  # /api/v1/*, /ready, /metrics
+
+
+@app.exception_handler(Exception)
+async def unhandled(request: Request, exc: Exception) -> JSONResponse:
+    traceback.print_exc()
+    return JSONResponse(status_code=500, content={"error": {"code": "internal", "message": str(exc)}})
 
 
 # --- serving artifacts ------------------------------------------------------
@@ -64,6 +82,12 @@ class PredictIn(BaseModel):
     price: float = 0.0
     developers: str = ""
     publishers: str = ""
+    categories: str = ""
+    languages: str = ""
+    required_age: float = 0.0
+    windows: bool = True
+    mac: bool = False
+    linux: bool = False
     release_date: str = Field(default_factory=lambda: date.today().isoformat())
 
 
@@ -89,6 +113,12 @@ def predict(body: PredictIn) -> dict[str, Any]:
                 "price": body.price,
                 "developers": body.developers,
                 "publishers": body.publishers,
+                "categories": body.categories,
+                "languages": body.languages,
+                "required_age": body.required_age,
+                "windows": body.windows,
+                "mac": body.mac,
+                "linux": body.linux,
                 "release_date": body.release_date,
             }
         ]
@@ -97,7 +127,7 @@ def predict(body: PredictIn) -> dict[str, Any]:
     raw = b["classifier"].predict(x, prediction_type="RawFormulaVal").reshape(-1, 1)
     hit = float(b["calibrator"].predict_proba(raw)[0, 1])
     rating = float(np.clip(b["regressor"].predict(x)[0], 0.0, 1.0))
-    low, high = wilson(hit, b.get("config", {}).get("hit_min_reviews", 500))
+    low, high = wilson(hit, (b.get("config") or {}).get("hit_min_reviews", 500))
 
     genres: list[str] = []
     try:
@@ -156,7 +186,7 @@ def similar(app_id: int, k: int = Query(10, ge=1, le=100)) -> list[dict[str, Any
     return vector_search(ch, rows[0][0], k=k, exclude=app_id)
 
 
-# --- marts ------------------------------------------------------------------
+# --- ClickHouse helpers -----------------------------------------------------
 
 
 def ch_rows(sql: str, parameters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
@@ -166,45 +196,131 @@ def ch_rows(sql: str, parameters: dict[str, Any] | None = None) -> list[dict[str
         raise HTTPException(503, f"ClickHouse недоступен или запрос не выполнен: {exc}") from exc
 
 
-@app.get("/trends")
-def trends() -> list[dict[str, Any]]:
-    return ch_rows("SELECT * FROM marts.genre_year ORDER BY year DESC, releases DESC LIMIT 500")
-
-
-@app.get("/developers")
-def developers() -> list[dict[str, Any]]:
+def _read_json(path: Path) -> dict[str, Any]:
     try:
-        return ch_rows("SELECT * FROM marts.developers ORDER BY releases DESC LIMIT 100")
-    except HTTPException:
-        return ch_rows("SELECT * FROM marts.developers LIMIT 100")
+        if path.is_file():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+    except Exception:
+        pass
+    return {}
+
+
+def _pick(row: dict[str, Any], *needles: str) -> Any:
+    low = {str(k).lower(): v for k, v in row.items()}
+    for needle in needles:
+        for k, v in low.items():
+            if needle in k:
+                return v
+    return None
+
+
+def _norm(rows: list[dict[str, Any]], **fields: tuple[str, ...]) -> list[dict[str, Any]]:
+    return [{name: _pick(r, *needles) for name, needles in fields.items()} for r in rows]
 
 
 # --- dashboard --------------------------------------------------------------
 
 
+@app.get("/dashboard/search-bounds")
+def search_bounds() -> dict[str, Any]:
+    """Release-year bounds of the searchable catalog (drives the UI year picker)."""
+    for table in ("marts.embeddings", "core.games"):
+        try:
+            row = ch_rows(
+                f"SELECT min(toYear(release_date)) AS min_year, max(toYear(release_date)) AS max_year FROM {table}"
+            )[0]
+        except HTTPException:
+            continue
+        if row.get("min_year") is not None:
+            return {"min_year": int(row["min_year"]), "max_year": int(row["max_year"])}
+    return {"min_year": None, "max_year": None}
+
+
 @app.get("/dashboard/overview")
 def dashboard_overview() -> dict[str, Any]:
-    out = ch_rows(
-        "SELECT count() AS games, avg(hit) AS hit_share, "
-        "min(release_date) AS first_release, max(release_date) AS last_release, "
-        "sum(n_reviews) AS reviews FROM core.games"
-    )[0]
-    profile = REPORT / "profile.json"
-    if profile.is_file():
-        out["profile"] = json.loads(profile.read_text(encoding="utf-8"))
-    return out
+    profile = _read_json(REPORT / "profile.json")
+    policy = _read_json(REPORT / "review_policy.json")
+    try:
+        c = config()
+    except Exception:
+        c = {}
+    games = profile.get("games") or {}
+    reviews = profile.get("reviews") or {}
+    members = profile.get("members") or []
+    dates = profile.get("games_dates") or games.get("dates") or {}
+
+    stats: dict[str, Any] = {"core_games": None, "hits": 0, "unknown_label_games": None, "indexed_games": None}
+    try:
+        stats.update(
+            ch_rows(
+                "SELECT count() AS core_games, sum(hit) AS hits, "
+                "countIf(hit IS NULL) AS unknown_label_games FROM core.games"
+            )[0]
+        )
+        stats["indexed_games"] = ch_rows("SELECT count() AS indexed_games FROM marts.embeddings")[0]["indexed_games"]
+    except HTTPException:
+        pass
+
+    return {
+        "core_games": stats["core_games"],
+        "hits": stats["hits"] or 0,
+        "indexed_games": stats["indexed_games"],
+        "source_game_rows": games.get("rows"),
+        "review_rows": sum(int(m.get("rows") or 0) for m in members) or reviews.get("rows"),
+        "primary_review_rows": reviews.get("rows"),
+        "review_files": len(members),
+        "review_dates": profile.get("review_dates"),
+        "first_release": dates.get("min"),
+        "last_release": dates.get("max"),
+        "unknown_label_games": stats["unknown_label_games"],
+        "label_summary": {
+            "review_snapshot": policy.get("cutoff") or c.get("review_snapshot"),
+            "complete_review_coverage": policy.get("complete_coverage", c.get("complete_review_coverage")),
+            "horizon_days": c.get("horizon_days"),
+            "mode": c.get("mode"),
+        },
+    }
 
 
 @app.get("/dashboard/market")
 def dashboard_market() -> dict[str, Any]:
-    return {
-        "annual": ch_rows(
-            "SELECT toYear(release_date) AS year, count() AS releases, avg(hit) AS hit_share "
+    annual = _norm(
+        ch_rows(
+            "SELECT toYear(release_date) AS year, count() AS releases, avg(rating) AS rating "
             "FROM core.games GROUP BY year ORDER BY year"
         ),
-        "genres": ch_rows("SELECT * FROM marts.genre_saturation"),
-        "top_developers": developers(),
-    }
+        year=("year",),
+        releases=("release", "count"),
+        rating=("rating",),
+    )
+    genres = _norm(
+        ch_rows("SELECT * FROM marts.genre_year"),
+        year=("year",),
+        genre=("genre", "tag"),
+        releases=("release", "count"),
+        rating=("rating",),
+    )
+    try:
+        saturation = _norm(
+            ch_rows("SELECT * FROM marts.genre_saturation"),
+            genre=("genre", "tag"),
+            releases=("release", "count"),
+        )
+    except HTTPException:
+        saturation = []
+    try:
+        developers = ch_rows("SELECT * FROM marts.developers ORDER BY releases DESC LIMIT 100")
+    except HTTPException:
+        developers = ch_rows("SELECT * FROM marts.developers LIMIT 100")
+    developers = _norm(
+        developers,
+        developer=("developer", "studio", "name"),
+        releases=("release", "count"),
+        rating=("rating",),
+    )
+    return {"annual": annual, "genres": genres, "saturation": saturation, "developers": developers}
 
 
 @app.get("/dashboard/metrics")
@@ -223,6 +339,22 @@ def dashboard_shap(task: str):
     if not p.is_file():
         raise HTTPException(404, "SHAP-изображение не найдено")
     return FileResponse(p)
+
+
+# --- legacy mart endpoints --------------------------------------------------
+
+
+@app.get("/trends")
+def trends() -> list[dict[str, Any]]:
+    return ch_rows("SELECT * FROM marts.genre_year ORDER BY year DESC, releases DESC LIMIT 500")
+
+
+@app.get("/developers")
+def developers() -> list[dict[str, Any]]:
+    try:
+        return ch_rows("SELECT * FROM marts.developers ORDER BY releases DESC LIMIT 100")
+    except HTTPException:
+        return ch_rows("SELECT * FROM marts.developers LIMIT 100")
 
 
 # --- single-page frontend (must stay the last routes: catch-all) -------------
