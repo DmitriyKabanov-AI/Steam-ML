@@ -225,16 +225,29 @@ def _norm(rows: list[dict[str, Any]], **fields: tuple[str, ...]) -> list[dict[st
 
 @app.get("/dashboard/search-bounds")
 def search_bounds() -> dict[str, Any]:
-    """Release-year bounds of the searchable catalog (drives the UI year picker)."""
+    """Release-year bounds of the searchable catalog (drives the UI year picker).
+
+    Never fails: ClickHouse errors are skipped, the published data profile is
+    the fallback, and the last resort is {null, null} (UI shows "Все даты").
+    """
     for table in ("marts.embeddings", "core.games"):
         try:
-            row = ch_rows(
+            rows = ch_rows(
                 f"SELECT min(toYear(release_date)) AS min_year, max(toYear(release_date)) AS max_year FROM {table}"
-            )[0]
-        except HTTPException:
+            )
+            if rows:
+                lo, hi = rows[0].get("min_year"), rows[0].get("max_year")
+                if lo is not None and hi is not None:
+                    return {"min_year": int(lo), "max_year": int(hi)}
+        except Exception:
             continue
-        if row.get("min_year") is not None:
-            return {"min_year": int(row["min_year"]), "max_year": int(row["max_year"])}
+    try:
+        dates = _read_json(REPORT / "profile.json").get("games_dates") or {}
+        lo, hi = dates.get("min"), dates.get("max")
+        if lo and hi:
+            return {"min_year": pd.Timestamp(lo).year, "max_year": pd.Timestamp(hi).year}
+    except Exception:
+        pass
     return {"min_year": None, "max_year": None}
 
 
@@ -360,17 +373,25 @@ def developers() -> list[dict[str, Any]]:
 # --- single-page frontend (must stay the last routes: catch-all) -------------
 
 
-def _index() -> Path:
+def _index() -> Path | None:
     for base in (FRONTEND / "dist", FRONTEND / "src"):
         p = base / "index.html"
         if p.is_file():
             return p
-    return FRONTEND / "src" / "index.html"
+    return None
+
+
+def _no_frontend() -> JSONResponse:
+    return JSONResponse(
+        status_code=404,
+        content={"error": {"code": "frontend_not_built", "message": "Нет frontend/dist/index.html или frontend/src/index.html — соберите фронт (профиль frontend)"}},
+    )
 
 
 @app.get("/", include_in_schema=False)
-def index() -> FileResponse:
-    return FileResponse(_index())
+def index():
+    p = _index()
+    return FileResponse(p) if p else _no_frontend()
 
 
 @app.get("/{full_path:path}", include_in_schema=False)
@@ -380,4 +401,5 @@ def spa(full_path: str):
         candidate = (base / full_path).resolve()
         if candidate.is_file() and root in candidate.parents:
             return FileResponse(candidate)
-    return FileResponse(_index())
+    p = _index()
+    return FileResponse(p) if p else _no_frontend()
