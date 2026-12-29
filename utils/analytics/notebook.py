@@ -398,7 +398,7 @@ def compute(ctx: Record, src: Record) -> Record:
 
 
 def plot(ctx: Record, computed: Record) -> None:
-    base = output() / "notebooks" if is_demo() else REPORT / "analytics/notebooks"
+    base = output() / "notebooks" if is_demo() else REPORT / "notebooks"
     files = []
     for spec in computed["specs"]:
         dest = base / "after" / (spec["id"] + ".png")
@@ -423,7 +423,7 @@ def conclude(ctx: Record, computed: Record) -> None:
     info = computed["result"]
     if "models" in info:
         values = {name + "." + k: float(v) for (name, k), v in info["models"].items()}
-        base = output() / "notebooks" if is_demo() else REPORT / "analytics/notebooks"
+        base = output() / "notebooks" if is_demo() else REPORT / "notebooks"
         put(base / "records" / (ctx["step"] + ".numbers.json"), values)
         print("Проверено числовых значений", len(values), "· расчёт", info["run_id"])
     else:

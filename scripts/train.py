@@ -12,7 +12,7 @@ from sklearn.preprocessing import MultiLabelBinarizer
 from sklearn.metrics import (f1_score,hamming_loss,average_precision_score,roc_auc_score,brier_score_loss,mean_absolute_error,mean_squared_error,r2_score)
 from sentence_transformers import SentenceTransformer
 from utils.common import CORE, ART, REPORT, config
-from utils.matrix import matrix,CATEGORICAL
+from utils.analytics.core import CATEGORICAL, matrix
 from utils import telemetry
 
 def embedder(): return SentenceTransformer(config()['embedding_model'],device='cpu')

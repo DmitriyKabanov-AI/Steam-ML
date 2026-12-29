@@ -9,7 +9,7 @@ ART = ROOT / 'models/artifacts'
 REPORT = ROOT / 'docs/reports'
 
 def config() -> dict:
-    with open(os.getenv('RADAR_CONFIG', ROOT / 'utils/default.yaml')) as f:
+    with open(os.getenv('RADAR_CONFIG', ROOT / 'config/default.yaml')) as f:
         c = yaml.safe_load(f)
     c['mode'] = os.getenv('RADAR_MODE', c['mode'])
     for key in ('train_end','valid_end'):

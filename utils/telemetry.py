@@ -228,12 +228,22 @@ def measure(stage_id, name, kind):
             _warn(exc)
 
 
-def measured(stage_id, name, kind):
+def measured(stage_id, name, kind, auto_publish=None):
+    """Decorate a stage function with telemetry.
+
+    auto_publish: optional path to metrics.json. If provided, after a
+    successful stage the journal (from env-configured target) is attached
+    to that metrics.json via publish_self(). Useful for standalone scripts
+    like evaluate.py.
+    """
     def decor(fn):
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
             with measure(stage_id, name, kind):
-                return fn(*args, **kwargs)
+                result = fn(*args, **kwargs)
+            if auto_publish is not None:
+                publish_self(auto_publish)
+            return result
         return wrapper
     return decor
 
@@ -309,3 +319,35 @@ def publish(metrics_path, journal_path, run_id, expected_groups):
         _write(Path(metrics_path), clean(metrics))
     except Exception as exc:
         _warn(exc)
+
+
+# --- standalone helpers (added for evaluate.py integration) ---
+
+def configure_standalone(metrics_path=None, run_id='standalone', group='storage'):
+    """Set env vars for telemetry when a script runs as __main__ (no scope).
+
+    evaluate.py runs via `python evaluate.py` and does not create a scope.
+    Without env vars, measured() is a no-op. Call this at the top of main()
+    (or before main) to enable stage recording and later publish_self().
+    """
+    if not os.getenv('RADAR_TELEMETRY_FILE'):
+        base = Path(metrics_path).parent if metrics_path else ROOT
+        os.environ['RADAR_TELEMETRY_FILE'] = str(base / 'telemetry.json')
+    if not os.getenv('RADAR_TELEMETRY_RUN'):
+        os.environ['RADAR_TELEMETRY_RUN'] = run_id
+    if not os.getenv('RADAR_TELEMETRY_GROUP'):
+        os.environ['RADAR_TELEMETRY_GROUP'] = group
+
+
+def publish_self(metrics_path, expected_groups=None):
+    """Attach the current env-configured journal to metrics.json.
+
+    Intended for standalone scripts after their stage completes. If telemetry
+    is not configured (no env vars), this is a silent no-op.
+    """
+    target = _target()
+    if not target:
+        return
+    path, run_id, _group = target
+    expected = list(expected_groups) if expected_groups else ['storage']
+    publish(metrics_path, path, run_id, expected)

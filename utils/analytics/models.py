@@ -18,9 +18,21 @@ from sklearn.multiclass import OneVsRestClassifier
 from sklearn.preprocessing import MultiLabelBinarizer, normalize
 
 from utils.common import ART
-from utils.matrix import CATEGORICAL, FEATURES, matrix
 
-from .core import Record, aggregate, binary, multilabel, policy, psi, ranking, regression, split
+from .core import (
+    CATEGORICAL,
+    FEATURES,
+    Record,
+    aggregate,
+    binary,
+    matrix,
+    multilabel,
+    policy,
+    psi,
+    ranking,
+    regression,
+    split,
+)
 from .source import is_demo, load, put, read, settings, work
 
 

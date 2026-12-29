@@ -275,7 +275,7 @@ def train(w):
 def _train(w):
     """Reuse exact existing ML implementations with isolated paths and a fixed configuration."""
     from scripts import train as t, evaluate
-    from utils.matrix import matrix, FEATURES
+    from utils.analytics.core import FEATURES, matrix
     import pandas as pd
     if not (w/'reports/steam_update.json').exists(): raise RuntimeError('Build features first')
     if (w/'promotion.json').exists(): raise RuntimeError('Publication journal exists')
@@ -290,7 +290,7 @@ def _train(w):
             if list(matrix(df.head(1)).columns)!=FEATURES: raise ValueError('Feature allowlist mismatch')
         # Audit actual point-in-time historical features on a deterministic sample.
         import numpy as np
-        from utils.matrix import GROUPS
+        from utils.analytics.core import GROUPS
         history=pd.read_parquet(t.CORE/'history_games',columns=['release_date','label_available','developers','publishers','genres','rating','hit'])
         history.release_date=pd.to_datetime(history.release_date); history.label_available=pd.to_datetime(history.label_available)
         for key in GROUPS:

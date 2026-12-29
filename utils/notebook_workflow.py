@@ -100,7 +100,7 @@ def _env(state):
 
 
 def _config_hash():
-    path = Path(os.getenv('RADAR_CONFIG', str(ROOT/'utils/default.yaml')))
+    path = Path(os.getenv('RADAR_CONFIG', str(ROOT/'config/default.yaml')))
     if not path.is_absolute():
         path = ROOT/path
     return hashlib.sha256(path.read_bytes()).hexdigest()

@@ -10,10 +10,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from utils.common import CORE, REPORT, ROOT, config
-from utils.matrix import FEATURES, GROUPS, HISTORY, matrix
+from utils.common import CORE, REPORT, config
 
-from .core import Record, split
+from .core import FEATURES, GROUPS, HISTORY, Record, matrix, split
 
 
 def is_demo() -> bool:
@@ -24,7 +23,7 @@ def is_demo() -> bool:
 
 
 def output() -> Path:
-    return Path(os.environ.get("RADAR_CHECK_DIR", ROOT / "reports"))
+    return Path(os.environ.get("RADAR_CHECK_DIR", str(REPORT)))
 
 
 def work() -> Path:

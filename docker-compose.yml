@@ -3,11 +3,23 @@ x-env: &env
   CH_HOST: clickhouse
   CH_USER: radar
   CH_PASSWORD: ${CH_PASSWORD:?Set CH_PASSWORD}
+  # --- Pipeline config (mirrors config/default.yaml; .env overrides) ---
   RADAR_MODE: ${RADAR_MODE:-sample}
+  RADAR_CONFIG: /app/config/default.yaml
+  SAMPLE_PERCENT: ${SAMPLE_PERCENT:-5}
+  SEED: ${SEED:-42}
+  RADAR_TRAIN_END: ${RADAR_TRAIN_END:-2022-01-01}
+  RADAR_VALID_END: ${RADAR_VALID_END:-2023-01-01}
   REVIEW_SNAPSHOT: ${REVIEW_SNAPSHOT:-}
-  RADAR_TRAIN_END: ${RADAR_TRAIN_END:-}
-  RADAR_VALID_END: ${RADAR_VALID_END:-}
   COMPLETE_REVIEW_COVERAGE: ${COMPLETE_REVIEW_COVERAGE:-false}
+  HORIZON_DAYS: ${HORIZON_DAYS:-90}
+  HIT_MIN_REVIEWS: ${HIT_MIN_REVIEWS:-500}
+  HIT_MIN_POSITIVE: ${HIT_MIN_POSITIVE:-0.8}
+  MIN_RATING_REVIEWS: ${MIN_RATING_REVIEWS:-1}
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-sentence-transformers/all-MiniLM-L6-v2}
+  HF_REVISION: ${HF_REVISION:-}
+  REVIEW_DATASET: ${REVIEW_DATASET:-kieranpoc/steam-reviews}
+  # --- External credentials / runtime ---
   KAGGLE_USERNAME: ${KAGGLE_USERNAME:-}
   KAGGLE_KEY: ${KAGGLE_KEY:-}
   HF_HOME: /app/data/cache

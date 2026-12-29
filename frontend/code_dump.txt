@@ -2200,12 +2200,12 @@ export default function DataSection({ metrics }: { metrics: Metrics }) {
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\Diagnostics.tsx
-### SIZE: 6502 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 6495 B   MODIFIED: 2026-12-29 17:01:16
 ════════════════════════════════════════════════════════════════════════
 
 import { useMemo, useState } from 'react';
 import type { EChartsOption, SeriesOption } from 'echarts';
-import Chart from '../../components/Chart';
+import Chart from './analysis/Plot';
 import { Icon } from '../../components/ui';
 import { useChartTokens } from './chartTokens';
 import type { ChartTokens } from './chartTokens';
@@ -2490,11 +2490,12 @@ export function splitFor(task: TaskDef, m: Metrics, modelId?: string): { split: 
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\MarketSection.tsx
-### SIZE: 10856 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 11277 B   MODIFIED: 2026-12-29 17:01:16
 ════════════════════════════════════════════════════════════════════════
 
-import { useMemo, useState } from 'react';
-import Chart from '../../components/Chart';
+import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import Chart from './analysis/Plot';
 import { Icon, Rank } from '../../components/ui';
 import { LoadState, genreLabel, useLoad } from '../Analytics';
 import type { MarketData } from '../Analytics';
@@ -2528,11 +2529,18 @@ export default function MarketSection() {
   const t = useChartTokens();
   const load = useLoad<MarketData>('/dashboard/market');
   const d = load.data;
-  const [year, setYear] = useState('all');
-  const [genre, setGenre] = useState('all');
-
+  const [params, setParams] = useSearchParams();
+  const update = (patch: Record<string,string>) => {
+    const next = new URLSearchParams(params);
+    for (const [k,v] of Object.entries(patch)) {
+      if (v === 'all') next.delete(k); else next.set(k,v);
+    }
+    setParams(next, {replace:true});
+  };
   const years = useMemo(() => [...new Set((d?.annual ?? []).map(r => r.year))].sort((a, b) => b - a), [d]);
   const genres = useMemo(() => [...new Set((d?.genres ?? []).map(r => r.genre))].sort((a, b) => genreLabel(a).localeCompare(genreLabel(b), 'ru')), [d]);
+  const year = years.some(y=>String(y)===params.get('year')) ? params.get('year')! : 'all';
+  const genre = genres.find(g=>g===params.get('genre')) ?? 'all';
   const annual = useMemo(() => genre === 'all' ? (d?.annual ?? []) : (d?.genres ?? []).filter(r => r.genre === genre).sort((a, b) => a.year - b.year), [d, genre]);
   const selected = annual.filter(r => year === 'all' || String(r.year) === year);
   const byYear = useMemo(() => [...selected].filter(r => Number.isFinite(r.releases)).sort((a, b) => a.year - b.year), [selected]);
@@ -2556,18 +2564,18 @@ export default function MarketSection() {
         <>
           <section className="ml-panel ml-filters" aria-label="Фильтры рынка">
             <label>Год релиза
-              <select value={year} onChange={e => setYear(e.target.value)}>
+              <select value={year} onChange={e => update({year:e.target.value})}>
                 <option value="all">Все годы</option>
                 {years.map(y => <option key={y} value={y}>{y}</option>)}
               </select>
             </label>
             <label>Жанр (график релизов)
-              <select value={genre} onChange={e => setGenre(e.target.value)}>
+              <select value={genre} onChange={e => update({genre:e.target.value})}>
                 <option value="all">Все жанры</option>
                 {genres.map(g => <option key={g} value={g}>{genreLabel(g)}</option>)}
               </select>
             </label>
-            <button type="button" className="ghost" disabled={year === 'all' && genre === 'all'} onClick={() => { setYear('all'); setGenre('all'); }}><Icon name="reset" size={16} />Сбросить фильтры</button>
+            <button type="button" className="ghost" disabled={year === 'all' && genre === 'all'} onClick={() => { update({year:'all',genre:'all'}); }}><Icon name="reset" size={16} />Сбросить фильтры</button>
           </section>
 
           <SummaryCards label="Итоги по рынку" items={[
@@ -2747,14 +2755,45 @@ export const AUXILIARY_KEYS = ['train_seconds'];
 
 
 ════════════════════════════════════════════════════════════════════════
-### FILE: src\pages\ml\MlPage.tsx
-### SIZE: 4261 B   MODIFIED: 2026-12-18 23:05:21
+### FILE: src\pages\ml\mlNavigation.css
+### SIZE: 506 B   MODIFIED: 2026-12-29 16:16:42
 ════════════════════════════════════════════════════════════════════════
 
-import { useMemo } from 'react';
+/* Two report sections, with a separate scrollable analytics task strip. */
+.ml-tabs > .ml-tab {
+  flex: 1 0 auto;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.ml-analytics-tabs {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+}
+
+:root[data-theme=dark] .ml-analytics-tabs { background: var(--bg) }
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\MlPage.tsx
+### SIZE: 5271 B   MODIFIED: 2026-12-29 17:01:16
+════════════════════════════════════════════════════════════════════════
+
+import { useEffect, useMemo, useRef } from 'react';
+import './mlNavigation.css';
 import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../../components/ui';
 import { LoadState, useLoad } from '../Analytics';
+import Analysis from './analysis/Analysis';
 import DataSection from './DataSection';
 import MarketSection from './MarketSection';
 import TaskTabs from './TaskTabs';
@@ -2793,6 +2832,16 @@ export default function MlPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
   const active: TabId = isTabId(requested) ? requested : 'hit';
+  const section = active === 'data' ? 'data' : 'market';
+  const lastAnalyticsTab = useRef<Exclude<TabId, 'data'>>(active === 'data' ? 'hit' : active);
+  useEffect(() => {
+    if (active !== 'data') lastAnalyticsTab.current = active;
+  }, [active]);
+  const navigate = (id: TabId) => {
+    const next = new URLSearchParams(params);
+    next.set('tab',id);
+    setParams(next);
+  };
   const data = report.data;
   const metrics = useMemo(() => data?.metrics ?? {}, [data]);
   const busy = !data && !report.error;
@@ -2828,17 +2877,28 @@ export default function MlPage() {
         </div>
       </header>
 
-      <TaskTabs active={active} statuses={statuses} onChange={id => setParams({ tab: id })} />
+      <TaskTabs scope="sections" active={section} onChange={id => {
+        if (id !== section) navigate(id === 'data' ? 'data' : lastAnalyticsTab.current);
+      }} />
 
-      <div role="tabpanel" id="ml-panel" aria-labelledby={`ml-tab-${active}`} tabIndex={-1} className="ml-panel-wrap">
-        {task && (
+      <div role="tabpanel" id="ml-panel" aria-labelledby={`ml-tab-${section}`} tabIndex={-1} className="ml-panel-wrap">
+        {active !== 'data' && (
           <>
-            <LoadState error={report.error} loading={busy} reload={report.reload} />
-            {data && !data.metrics && <div className="notice">Отчёт не содержит метрик, поэтому значения не показаны.</div>}
-            {data && <TaskView key={task.id} task={task} metrics={metrics} shap={data.shap} />}
+            <TaskTabs scope="analytics" active={active} statuses={statuses} onChange={navigate} />
+            <div role="tabpanel" id="ml-analytics-panel" aria-labelledby={`ml-analytics-tab-${active}`} tabIndex={-1} className="ml-panel-wrap">
+              <Analysis task={active} refresh={data}>
+              {task && (
+                <>
+                  <LoadState error={report.error} loading={busy} reload={report.reload} />
+                  {data && !data.metrics && <div className="notice">Отчёт не содержит метрик, поэтому значения не показаны.</div>}
+                  {data && <TaskView key={task.id} task={task} metrics={metrics} shap={data.shap} />}
+                </>
+              )}
+              {active === 'market' && <MarketSection />}
+              </Analysis>
+            </div>
           </>
         )}
-        {active === 'market' && <MarketSection />}
         {active === 'data' && (
           <>
             {report.error && <LoadState error={report.error} loading={false} reload={report.reload} />}
@@ -3339,12 +3399,12 @@ export default function SummaryCards({ items, label }: { items: Summary[]; label
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\TaskCharts.tsx
-### SIZE: 10153 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 10146 B   MODIFIED: 2026-12-29 17:01:16
 ════════════════════════════════════════════════════════════════════════
 
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import Chart from '../../components/Chart';
+import Chart from './analysis/Plot';
 import { Segmented } from '../../components/ui';
 import { genreLabel } from '../Analytics';
 import { horizontalOption, hitScoresOption, regressionOption, thresholdOption } from './chartOptions';
@@ -3506,7 +3566,7 @@ export default function TaskCharts(props: Props) {
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\tasks.ts
-### SIZE: 14122 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 14268 B   MODIFIED: 2026-12-29 16:16:43
 ════════════════════════════════════════════════════════════════════════
 
 import type { ModelDef, TabId, TaskDef, TaskId } from './types';
@@ -3644,30 +3704,40 @@ export const TASKS: TaskDef[] = [
   },
 ];
 
-export const TAB_DEFS: { id: TabId; name: string; icon: string }[] = [
-  ...TASKS.map(t => ({ id: t.id as TabId, name: t.name, icon: t.icon })),
-  { id: 'market', name: 'Аналитика рынка', icon: 'market' },
-  { id: 'data', name: 'Данные и Spark', icon: 'data' },
+type TabDef = { id: TabId; name: string; icon: string };
+
+export const SECTION_TABS: TabDef[] = [
+  { id: 'market', name: 'Аналитика', icon: 'market' },
+  { id: 'data', name: 'Данные по моделям', icon: 'data' },
 ];
 
-export const isTabId = (v: string | null): v is TabId => !!v && TAB_DEFS.some(t => t.id === v);
+export const ANALYTICS_TABS: TabDef[] = [
+  ...TASKS.map(t => ({ id: t.id, name: t.name, icon: t.icon })),
+  { id: 'market', name: 'Обзор рынка', icon: 'market' },
+];
+
+export const isTabId = (v: string | null): v is TabId => v === 'data' || ANALYTICS_TABS.some(t => t.id === v);
 export const taskById = (id: string): TaskDef | undefined => TASKS.find(t => t.id === (id as TaskId));
 
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\TaskTabs.tsx
-### SIZE: 2087 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 2465 B   MODIFIED: 2026-12-29 16:16:43
 ════════════════════════════════════════════════════════════════════════
 
 import { useEffect } from 'react';
 import type { KeyboardEvent } from 'react';
 import { Icon, Indicator, reducedMotion, useIndicator } from '../../components/ui';
 import { StatusBadge } from './parts';
-import { TAB_DEFS } from './tasks';
+import { ANALYTICS_TABS, SECTION_TABS } from './tasks';
 import type { TabId, TaskStatus } from './types';
 
 /** Horizontal task tabs: a sliding thumb, roving focus, and a scrollable strip on narrow screens. */
-export default function TaskTabs({ active, onChange, statuses }: { active: TabId; onChange: (id: TabId) => void; statuses: Partial<Record<TabId, TaskStatus>> }) {
+export default function TaskTabs({ active, onChange, statuses = {}, scope }: { active: TabId; onChange: (id: TabId) => void; statuses?: Partial<Record<TabId, TaskStatus>>; scope: 'sections' | 'analytics' }) {
+  const sections = scope === 'sections';
+  const tabs = sections ? SECTION_TABS : ANALYTICS_TABS;
+  const tabPrefix = sections ? 'ml-tab-' : 'ml-analytics-tab-';
+  const panelId = sections ? 'ml-panel' : 'ml-analytics-panel';
   const { ref, box } = useIndicator<HTMLDivElement>(active, '[aria-selected=true]');
 
   useEffect(() => {
@@ -3675,23 +3745,23 @@ export default function TaskTabs({ active, onChange, statuses }: { active: TabId
   }, [active, ref]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const i = TAB_DEFS.findIndex(t => t.id === active);
-    const last = TAB_DEFS.length - 1;
+    const i = tabs.findIndex(t => t.id === active);
+    const last = tabs.length - 1;
     const next = e.key === 'ArrowRight' ? (i === last ? 0 : i + 1) : e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1;
     if (next < 0) return;
     e.preventDefault();
-    const id = TAB_DEFS[next].id;
+    const id = tabs[next].id;
     onChange(id);
-    requestAnimationFrame(() => document.getElementById(`ml-tab-${id}`)?.focus());
+    requestAnimationFrame(() => document.getElementById(`${tabPrefix}${id}`)?.focus());
   };
 
   return (
-    <div ref={ref} className="ml-tabs" role="tablist" aria-label="Задачи и разделы отчёта" onKeyDown={onKeyDown}>
+    <div ref={ref} className={sections ? "ml-tabs" : "ml-analytics-tabs"} role="tablist" aria-label={sections ? "Разделы отчёта" : "Задачи аналитики и обзор рынка"} onKeyDown={onKeyDown}>
       <Indicator box={box} className="ml-tab-thumb" />
-      {TAB_DEFS.map(t => {
+      {tabs.map(t => {
         const status = statuses[t.id];
         return (
-          <button key={t.id} id={`ml-tab-${t.id}`} type="button" role="tab" className="ml-tab" aria-selected={active === t.id} aria-controls="ml-panel" tabIndex={active === t.id ? 0 : -1} onClick={() => onChange(t.id)}>
+          <button key={t.id} id={`${tabPrefix}${t.id}`} type="button" role="tab" className="ml-tab" aria-selected={active === t.id} aria-controls={panelId} tabIndex={active === t.id ? 0 : -1} onClick={() => onChange(t.id)}>
             <Icon name={t.icon} size={18} />
             <span className="ml-tab-text"><b>{t.name}</b>{status && <StatusBadge status={status} />}</span>
           </button>
@@ -4017,5 +4087,1055 @@ export default function VerdictCard({ task, verdict }: { task: TaskDef; verdict:
       </div>
     </section>
   );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\analysis\analysis.css
+### SIZE: 2371 B   MODIFIED: 2026-12-29 17:01:13
+════════════════════════════════════════════════════════════════════════
+
+.lab-scope,
+.lab-single,
+.lab-plot,
+.lab-nav,
+.lab-scope .ml-grid-2 > * {
+  min-width: 0;
+}
+.lab-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--line);
+  margin-top: -6px;
+}
+.lab-nav button.ghost {
+  position: relative;
+  padding: 9px 5px 12px;
+  min-height: 40px;
+  color: var(--muted);
+  font-size: 13px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+.lab-nav button:hover,
+.lab-nav button[aria-current] {
+  color: var(--ink);
+}
+.lab-nav button[aria-current]::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 4px;
+}
+.lab-context,
+.lab-tools,
+.lab-tools label,
+.lab-context label {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 13px;
+}
+.lab-context {
+  justify-content: space-between;
+}
+.lab-context b {
+  color: var(--ink);
+}
+.lab-tools input,
+.lab-tools select,
+.lab-context select {
+  max-width: 100%;
+  width: auto;
+  min-width: 0;
+  min-height: 34px;
+  height: 36px;
+  font-size: 13px;
+}
+.lab-tools input {
+  width: 190px;
+}
+.lab-scope .ml-kpi-value {
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.lab-data .ml-table th:first-child,
+.lab-data .ml-table td:first-child {
+  text-align: left;
+}
+.lab-data {
+  position: relative;
+}
+.lab-pager {
+  justify-content: flex-end;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.lab-toast {
+  background: var(--surface-2);
+  color: var(--up);
+  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+}
+.lab-plot {
+  position: relative;
+}
+.lab-csv {
+  position: absolute;
+  top: 0;
+  right: 82px;
+  z-index: 1;
+  color: var(--muted);
+}
+.lab-scope .ml-panel .ml-scroll {
+  max-width: 100%;
+}
+@media (max-width: 700px) {
+  .lab-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .lab-nav button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .lab-nav button[aria-current]::before {
+    bottom: 0;
+  }
+  .lab-context label,
+  .lab-context select {
+    width: 100%;
+  }
+  .lab-tools input {
+    flex: 1;
+  }
+}
+
+.lab-scope .ml-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+@media (max-width: 700px) {
+  .lab-scope .ml-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\analysis\Analysis.tsx
+### SIZE: 16665 B   MODIFIED: 2026-12-29 17:01:13
+════════════════════════════════════════════════════════════════════════
+
+import { useEffect, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { LoadState } from '../../Analytics';
+import { fmt, fmtInt } from '../format';
+import { metricName, metricInfo } from '../metricsDictionary';
+import { TASKS } from '../tasks';
+import type { TabId } from '../types';
+import SummaryCards from '../SummaryCards';
+import { ChartPanel, type Spec } from './Plot';
+import DataTable, { type Row } from './DataTable';
+import { names } from './labels';
+import './analysis.css';
+
+type Task = Exclude<TabId, 'data'>;
+type Section = 'overview' | 'models' | 'folds' | 'features' | 'quality' | 'cost' | 'forecast' | 'runs';
+const sections: Record<Section, string> = {
+  overview: 'Обзор',
+  models: 'Модели и метрики',
+  folds: 'Бэктест',
+  features: 'Признаки и дрейф',
+  quality: 'Качество данных',
+  cost: 'Стоимость ошибок',
+  forecast: 'Прогноз и факт',
+  runs: 'Запуски',
+};
+const available: Record<Task, Section[]> = {
+  hit: ['overview', 'models', 'folds', 'features', 'quality', 'cost', 'forecast', 'runs'],
+  rating: ['overview', 'models', 'folds', 'features', 'quality', 'forecast', 'runs'],
+  genre: ['overview', 'models', 'folds', 'quality', 'runs'],
+  retrieval: ['overview', 'models', 'runs'],
+  clustering: ['overview', 'models', 'runs'],
+  market: ['overview', 'models', 'quality', 'runs'],
+};
+const fields: Record<string, string> = {
+  cost: 'Затраты',
+  savings: 'Экономия',
+  threshold: 'Порог',
+  log_loss: 'LogLoss',
+  ece: 'ECE',
+  f2: 'F2',
+  smape: 'sMAPE, %',
+  mape: 'MAPE, %',
+  wape: 'WAPE, %',
+  bias: 'Смещение',
+  map_at_k: 'MAP@K',
+  micro_precision: 'Precision · micro',
+  micro_recall: 'Recall · micro',
+  micro_f2: 'F2 · micro',
+  mape_excluded: 'Без MAPE',
+  shap_n: 'N SHAP',
+  validation_cost: 'Затраты на валидации',
+};
+const nameOf = (key: string) => fields[key] ?? metricName(key);
+type RunInfo = {
+  source: 'synthetic' | 'project';
+  run_id: string;
+  dataset_version: string;
+  started_at: string;
+  finished_at: string;
+};
+type Run = RunInfo & {
+  charts: Spec[];
+  models: Record<string, Record<string, unknown>>;
+  config: Record<string, unknown> & { costs: [number, number] | null };
+  events: { stage: string; at: string; elapsed_seconds: number }[];
+  splits: Record<string, number>;
+  dq: Record<string, number>;
+  drift: { feature: string; psi: number; train_missing: number; test_missing: number }[];
+  research: { k: number; query_count: number; candidates: number };
+  forecast: Record<
+    string,
+    { app_id: number; name: string; month: string; forecast: number; actual: number; error: number }[]
+  >;
+  backtest: {
+    summary: Record<string, Record<string, { mean: number; std: number | null; n: number }>>;
+    folds: { test_start: string; error?: string; test: number; train: number; validation: number }[];
+  };
+};
+const time = (s: string) => new Date(s).toLocaleString('ru-RU');
+const eventNames: Record<string, string> = {
+  cohorts_validated: 'Проверка выборок',
+  holdout_scored: 'Оценка на test',
+  backtest_scored: 'Бэктест',
+  snapshot_ready: 'Подготовка отчёта',
+};
+
+function useSnapshot(id: string, refresh: unknown, enabled: boolean) {
+  const [state, set] = useState<{ data?: Run; error?: string; history?: RunInfo[] }>({});
+  const [version, bump] = useState(0);
+  useEffect(() => {
+    if (!enabled) {
+      set({});
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15000);
+    let live = true;
+    set({});
+    async function fetchJSON(url: string) {
+      const r = await fetch(url, { signal: controller.signal });
+      const json = await r.json();
+      if (!r.ok) throw new Error(json.detail || 'Нет снимка аналитики');
+      return json;
+    }
+    Promise.all([
+      fetchJSON('/api/v1/metrics' + (id ? '/' + encodeURIComponent(id) : '')),
+      fetchJSON('/api/v1/runs?limit=50'),
+    ])
+      .then(([data, history]) => {
+        if (data.schema_version !== 1 || !Array.isArray(data.charts) || !data.models)
+          throw new Error('Неизвестная версия отчёта');
+        if (live) set({ data, history: history.items });
+      })
+      .catch((e) => {
+        if (live) set({ error: controller.signal.aborted ? 'Сервер не ответил за 15 секунд' : e.message });
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      live = false;
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [id, refresh, version, enabled]);
+  return { ...state, reload: () => bump((v) => v + 1) };
+}
+
+function ModelReport({ run, task }: { run: Run; task: Task }) {
+  const def = TASKS.find((t) => t.id === task);
+  if (!def) return null;
+  const keys = Object.keys(run.models).filter(
+    (k) => k.startsWith(task + '_') && typeof run.models[k][def.primary] === 'number',
+  );
+  const metrics = [def.primary, ...def.tiebreak];
+  keys.sort((a, b) => {
+    for (const k of metrics) {
+      const x = run.models[a][k],
+        y = run.models[b][k];
+      if (typeof x === 'number' && typeof y === 'number' && Math.abs(x - y) > 1e-12)
+        return (x - y) * (metricInfo(k).lower ? 1 : -1);
+    }
+    return 0;
+  });
+  const rows = keys.map((k, i) => {
+    const row: Row = {
+      Место: i + 1,
+      Модель: names[k] ?? k,
+      [nameOf(def.primary)]: run.models[k][def.primary] as number,
+    };
+    Object.entries(run.models[k]).forEach(([field, v]) => {
+      if (typeof v === 'number') row[nameOf(field)] = v;
+    });
+    return row;
+  });
+  if (!rows.length)
+    return (
+      <section className="ml-panel">
+        <h2>Оценка пока недоступна</h2>
+        <p>
+          {task === 'retrieval'
+            ? 'Нужна разметка релевантных игр для отложенных запросов. Задайте RADAR_QRELS перед расчётом.'
+            : 'Не хватает наблюдений для оценки сегментов.'}
+        </p>
+      </section>
+    );
+  return (
+    <>
+      <SummaryCards
+        label="Лидер на test"
+        items={[
+          {
+            label: 'Первое место на test',
+            value: String(rows[0]['Модель']),
+            hint: 'По метрике ' + nameOf(def.primary),
+          },
+          {
+            label: nameOf(def.primary),
+            value: fmt(rows[0][nameOf(def.primary)]),
+            hint: metricInfo(def.primary).lower ? 'Меньше — лучше' : 'Больше — лучше',
+          },
+          { label: 'Моделей в сравнении', value: fmtInt(rows.length) },
+        ]}
+      />
+      <DataTable
+        title="Метрики расчёта"
+        rows={rows}
+        note={
+          task === 'retrieval'
+            ? 'Запросов — ' +
+              run.research.query_count +
+              ', кандидатов — ' +
+              run.research.candidates +
+              ', K = ' +
+              run.research.k +
+              (run.source === 'synthetic'
+                ? '. Тестовая релевантность определяется пересечением жанров.'
+                : '. Использована разметка запросов.')
+            : task === 'clustering'
+              ? 'Исследование по векторам описаний. Сегменты не используются для прогноза.'
+              : 'Выборка test. Сортировка таблицы не меняет место модели.'
+        }
+      />
+    </>
+  );
+}
+
+function Detail({
+  task,
+  run,
+  view,
+  segment,
+  change,
+}: {
+  task: Task;
+  run: Run;
+  view: Section;
+  segment: string;
+  change: (k: string, v: string) => void;
+}) {
+  const filters = run.charts.filter((c) => c.view === view && (c.task === task || c.task === 'shared'));
+  const segments = filters.flatMap((c) => (c.segment ? [c.segment] : []));
+  const group = segments.includes(segment) ? segment : segments[0];
+  const specs = filters.filter((c) => !c.segment || c.segment === group);
+  const folds = Object.entries(run.backtest.summary)
+    .filter(([k]) => k.startsWith(task + '_'))
+    .flatMap(([k, values]) =>
+      Object.entries(values).map(([m, v]) => ({
+        Модель: names[k] ?? k,
+        Метрика: nameOf(m),
+        Среднее: v.mean,
+        'Станд. отклонение': v.std,
+        Фолдов: v.n,
+      })),
+    );
+  const comparison = run.models.hit_calibrated;
+  const costs = run.config.costs;
+  return (
+    <>
+      {view === 'models' && <ModelReport run={run} task={task} />}
+      {view === 'features' && segments.length > 0 && (
+        <div className="lab-tools">
+          <label>
+            Сегмент по первому жанру
+            <select value={group} onChange={(e) => change('segment', e.target.value)}>
+              {segments.map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </select>
+          </label>
+          <p>SHAP показывает вклад признаков. PSI сравнивает train и test целиком.</p>
+        </div>
+      )}
+      {view === 'quality' && (
+        <SummaryCards
+          label="Качество данных"
+          items={[
+            { label: 'Игр в каталоге', value: fmtInt(run.dq.catalog) },
+            { label: 'Игр с метками', value: fmtInt(run.dq.labeled) },
+            { label: 'Дубликаты отзывов', value: fmtInt(run.dq.label_window_duplicate_rows) },
+            { label: 'Проверки истории', value: fmtInt(run.dq.history_checks) },
+          ]}
+        />
+      )}
+      {view === 'cost' &&
+        (costs ? (
+          <>
+            <SummaryCards
+              label="Стоимость решения"
+              items={[
+                { label: 'Порог на валидации', value: fmt(comparison.threshold, 4) },
+                { label: 'Стоимость на test', value: fmt(comparison.cost, 2), hint: 'Условные единицы' },
+                { label: 'Экономия к baseline', value: fmt(comparison.savings, 2), hint: 'Условные единицы' },
+              ]}
+            />
+            <p>
+              Ложный хит стоит {fmt(costs[0], 2)}, пропущенный — {fmt(costs[1], 2)}. Порог выбран на валидации
+              для калиброванного CatBoost.
+            </p>
+          </>
+        ) : (
+          <p className="notice">
+            Стоимость не задана. Укажите RADAR_COST_FP и RADAR_COST_FN перед расчётом. Без них действует порог
+            0,5.
+          </p>
+        ))}
+      {specs.length > 0 && (
+        <div className={specs.length === 1 ? 'lab-single' : 'ml-grid-2'}>
+          {specs.map((s) => (
+            <ChartPanel key={s.id} spec={s} />
+          ))}
+        </div>
+      )}
+      {view === 'folds' && (
+        <>
+          <DataTable
+            title="Результаты по фолдам"
+            rows={folds}
+            note="Среднее и выборочное стандартное отклонение по доступным фолдам. Для одного фолда разброс не определён."
+          />
+          <DataTable
+            title="Состав выборок"
+            rows={run.backtest.folds.map((f) => ({
+              'Начало test': f.test_start,
+              Train: f.train,
+              Валидация: f.validation,
+              Test: f.test,
+              Статус: f.error ? 'Недостаточно данных' : 'Рассчитан',
+            }))}
+          />
+        </>
+      )}
+      {view === 'forecast' && (
+        <DataTable
+          title="Крупнейшие ошибки на test"
+          note="До 20 релизов с максимальным абсолютным отклонением. Прогноз рассчитан по доступным на дату релиза признакам."
+          rows={run.forecast[task].map((r) => ({
+            Игра: r.name,
+            'App ID': r.app_id,
+            Месяц: r.month,
+            Факт: r.actual,
+            Прогноз: r.forecast,
+            'Модуль ошибки': r.error,
+          }))}
+        />
+      )}
+      {view === 'features' && (
+        <DataTable
+          title="Стабильность признаков"
+          rows={run.drift.map((r) => ({
+            Признак: r.feature,
+            PSI: r.psi,
+            'Пропуски train, %': r.train_missing * 100,
+            'Пропуски test, %': r.test_missing * 100,
+          }))}
+        />
+      )}
+      {view === 'runs' && (
+        <>
+          <DataTable
+            title="Этапы расчёта"
+            rows={run.events.map((e) => ({
+              Этап: eventNames[e.stage] ?? e.stage,
+              Отметка: time(e.at),
+              'От начала, с': e.elapsed_seconds,
+            }))}
+          />
+          <DataTable
+            title="Параметры запуска"
+            rows={Object.entries({
+              ...run.config,
+              ...run.splits,
+              dataset_version: run.dataset_version,
+              run_id: run.run_id,
+            }).map(([k, v]) => ({
+              Параметр: k,
+              Значение: Array.isArray(v) ? v.join(' / ') : String(v ?? '—'),
+            }))}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+export default function Analysis({
+  task,
+  children,
+  refresh,
+}: {
+  task: Task;
+  children: ReactNode;
+  refresh: unknown;
+}) {
+  const [params, setParams] = useSearchParams();
+  const pages = available[task],
+    view = pages.find((k) => k === params.get('view')) ?? 'overview';
+  const id = params.get('run') ?? '';
+  const { data, error, history, reload } = useSnapshot(id, refresh, view !== 'overview');
+  function change(key: string, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key === 'view' && value === 'overview') next.delete('view');
+    setParams(next, { replace: key !== 'view' });
+  }
+  return (
+    <div className="ml-panel-wrap lab-scope">
+      <nav className="lab-nav" aria-label="Содержание аналитики">
+        {pages.map((k) => (
+          <button
+            type="button"
+            className="ghost sm"
+            key={k}
+            aria-current={k === view ? 'page' : undefined}
+            onClick={() => change('view', k)}
+          >
+            {k === 'models' && task === 'market' ? 'Релизы и хиты' : sections[k]}
+          </button>
+        ))}
+      </nav>
+      {view === 'overview' ? (
+        children
+      ) : (
+        <>
+          <LoadState error={error ?? ''} loading={!data} reload={reload} />
+          {error && id && (
+            <div>
+              <button className="ghost sm" type="button" onClick={() => change('run', '')}>
+                Открыть последний расчёт
+              </button>
+            </div>
+          )}
+          {data && (
+            <>
+              <div className="ml-row lab-context">
+                <p>
+                  <b>{data.source === 'synthetic' ? 'Синтетические данные' : 'Исторические данные'}</b> ·{' '}
+                  {time(data.finished_at)} · {data.run_id.slice(0, 8)}
+                </p>
+                <label>
+                  Расчёт
+                  <select value={id} onChange={(e) => change('run', e.target.value)}>
+                    <option value="">Последний</option>
+                    {history?.map((r) => (
+                      <option value={r.run_id} key={r.run_id}>
+                        {time(r.finished_at)} · {r.run_id.slice(0, 8)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <Detail
+                key={task + view + data.run_id}
+                run={data}
+                task={task}
+                view={view}
+                segment={params.get('segment') ?? ''}
+                change={change}
+              />
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\analysis\DataTable.tsx
+### SIZE: 5661 B   MODIFIED: 2026-12-29 17:01:13
+════════════════════════════════════════════════════════════════════════
+
+import { useMemo, useState } from 'react';
+import { Icon } from '../../../components/ui';
+import { fmt } from '../format';
+
+export type Cell = string | number | null | undefined;
+export type Row = Record<string, Cell>;
+export const display = (v: Cell) =>
+  typeof v === 'number' ? fmt(v, Number.isInteger(v) ? 0 : 4) : (v ?? '—');
+
+export function downloadCSV(title: string, rows: unknown[][]) {
+  function quote(v: unknown) {
+    const s = String(v ?? '');
+    const safe = typeof v === 'string' && /^[\s]*[=+@-]/.test(s) ? "'" + s : s;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  }
+  const lines = rows.map((row) => row.map(quote).join(';')).join('\r\n');
+  const href = URL.createObjectURL(new Blob(['\uFEFF', lines], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = title.replace(/[^\p{L}\p{N}-]+/gu, '-') + '.csv';
+  a.click();
+  window.setTimeout(() => URL.revokeObjectURL(href), 1500);
+}
+
+export default function DataTable({ title, rows, note }: { title: string; rows: Row[]; note?: string }) {
+  const [query, filter] = useState(''),
+    [page, go] = useState(0),
+    [limit, resize] = useState(10);
+  const [sort, setSort] = useState({ key: '', direction: 1 });
+  const [saved, setSaved] = useState(false);
+  const columns = Array.from(new Set(rows.flatMap((r) => Object.keys(r))));
+  const found = useMemo(() => {
+    const key = query.trim().toLocaleLowerCase('ru');
+    const data = rows.filter((row) =>
+      Object.values(row).some((v) => display(v).toLocaleLowerCase('ru').includes(key)),
+    );
+    if (sort.key)
+      data.sort((a, b) => {
+        const x = a[sort.key],
+          y = b[sort.key];
+        if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+        return (
+          sort.direction *
+          (typeof x === 'number' && typeof y === 'number'
+            ? x - y
+            : String(x).localeCompare(String(y), 'ru', { numeric: true }))
+        );
+      });
+    return data;
+  }, [rows, query, sort]);
+  const pages = Math.max(1, Math.ceil(found.length / limit)),
+    current = Math.min(page, pages - 1);
+  function save() {
+    downloadCSV(title, [columns, ...found.map((row) => columns.map((c) => row[c]))]);
+    setSaved(true);
+    window.setTimeout(() => setSaved(false), 2000);
+  }
+  return (
+    <section className="ml-panel lab-data" aria-label={title}>
+      <div className="ml-row">
+        <div className="ml-block-head">
+          <h2>{title}</h2>
+          {note && <p>{note}</p>}
+        </div>
+        <div className="lab-tools">
+          <input
+            type="search"
+            aria-label={'Фильтр · ' + title}
+            placeholder="Фильтр по таблице"
+            value={query}
+            onChange={(e) => {
+              filter(e.target.value);
+              go(0);
+            }}
+          />
+          <button type="button" className="ghost sm" onClick={save} disabled={!found.length}>
+            <Icon name="download" size={15} />
+            CSV
+          </button>
+        </div>
+      </div>
+      {saved && (
+        <span role="status" className="lab-toast">
+          CSV подготовлен
+        </span>
+      )}
+      {found.length ? (
+        <div className="ml-scroll" role="region" aria-label={title} tabIndex={0}>
+          <table className="ml-table plain">
+            <thead>
+              <tr>
+                {columns.map((c) => (
+                  <th
+                    key={c}
+                    scope="col"
+                    aria-sort={sort.key !== c ? 'none' : sort.direction === 1 ? 'ascending' : 'descending'}
+                  >
+                    <button
+                      type="button"
+                      className="ml-sort"
+                      onClick={() => {
+                        setSort({ key: c, direction: sort.key === c ? -sort.direction : 1 });
+                        go(0);
+                      }}
+                    >
+                      {c}
+                      {sort.key === c ? (sort.direction === 1 ? ' ↑' : ' ↓') : null}
+                    </button>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {found.slice(current * limit, (current + 1) * limit).map((r, i) => (
+                <tr key={i}>
+                  {columns.map((c) => (
+                    <td key={c} title={String(r[c] ?? '')}>
+                      {display(r[c])}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p role="status">{query ? 'Совпадений нет' : 'В этом расчёте нет строк'}</p>
+      )}
+      <div className="lab-tools lab-pager">
+        <span>
+          {found.length ? current * limit + 1 : 0}–{Math.min(found.length, (current + 1) * limit)} из{' '}
+          {found.length}
+        </span>
+        <select
+          aria-label={'На странице · ' + title}
+          value={limit}
+          onChange={(e) => {
+            resize(Number(e.target.value));
+            go(0);
+          }}
+        >
+          {[10, 25, 50].map((n) => (
+            <option key={n}>{n}</option>
+          ))}
+        </select>
+        <button type="button" className="ghost sm" disabled={!current} onClick={() => go(current - 1)}>
+          Назад
+        </button>
+        <button
+          type="button"
+          className="ghost sm"
+          disabled={current >= pages - 1}
+          onClick={() => go(current + 1)}
+        >
+          Далее
+        </button>
+      </div>
+    </section>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\analysis\labels.ts
+### SIZE: 833 B   MODIFIED: 2026-12-29 17:01:13
+════════════════════════════════════════════════════════════════════════
+
+import { TASKS } from '../tasks';
+
+export const names: Record<string, string> = {
+  ...Object.fromEntries(TASKS.flatMap((t) => t.models.map((m) => [m.id, m.name]))),
+  genre_lsa: 'LSA · логистическая регрессия',
+  retrieval_lsa: 'LSA · cosine',
+  clustering_kmeans: 'K-Means',
+};
+
+const labels: Record<string, string> = {
+  pr_auc: 'PR-AUC',
+  micro_f1: 'Micro-F1',
+  mae: 'MAE',
+  ndcg_at_k: 'NDCG@K',
+  precision_at_k: 'Precision@K',
+  recall_at_k: 'Recall@K',
+  map_at_k: 'MAP@K',
+  mrr: 'MRR',
+  hit_baseline: 'Baseline',
+  hit_calibrated: 'CatBoost · калибровка',
+  hit_uncalibrated: 'CatBoost',
+  rating_model: 'CatBoost',
+  rating_baseline: 'Среднее по жанрам',
+  genre_lsa: 'LSA',
+  genre_tfidf: 'TF-IDF',
+};
+export const caption = (s: string) => labels[s] ?? names[s] ?? s;
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\analysis\Plot.tsx
+### SIZE: 7350 B   MODIFIED: 2026-12-29 17:01:13
+════════════════════════════════════════════════════════════════════════
+
+import { Component, useMemo, type ComponentProps, type ReactNode } from 'react';
+import type { EChartsOption, SeriesOption } from 'echarts';
+import Chart from '../../../components/Chart';
+import { useChartTokens } from '../chartTokens';
+import { downloadCSV } from './DataTable';
+import theme from './theme.json';
+import { caption } from './labels';
+
+type Pair = [string | number, number] | [number, number, number];
+export type Spec = {
+  id: string;
+  task: string;
+  view: string;
+  kind: string;
+  title: string;
+  x: string;
+  y: string;
+  series: { name: string; points: Pair[] }[];
+  optimum?: [number, number];
+  segment?: string;
+};
+type Axis = { data?: unknown[]; type?: string; name?: string };
+type Layer = { name?: string; data?: unknown[] };
+const unwrap = (v: unknown) => (typeof v === 'object' && v !== null && 'value' in v ? v.value : v);
+function csv(option: EChartsOption) {
+  const axis = (a: unknown) => (Array.isArray(a) ? a[0] : a) as Axis | undefined;
+  const x = axis(option.xAxis),
+    y = axis(option.yAxis);
+  const layers = (Array.isArray(option.series) ? option.series : [option.series]) as Layer[];
+  const heat = layers.some((layer) => layer?.data?.some((p) => Array.isArray(p) && p.length === 3));
+  const rows: unknown[][] = [['Серия', x?.name || 'X', y?.name || 'Y', ...(heat ? ['Значение'] : [])]];
+  layers.forEach((s) =>
+    s?.data?.forEach((raw, i) => {
+      const value = unwrap(raw);
+      const coords = Array.isArray(value)
+        ? [...value]
+        : y?.data
+          ? [value, y.data[i]]
+          : [x?.data?.[i] ?? i, value];
+      if (heat && coords.length === 3) {
+        coords[0] = x?.data?.[coords[0]] ?? coords[0];
+        coords[1] = y?.data?.[coords[1]] ?? coords[1];
+      }
+      rows.push([s.name ?? '', ...coords]);
+    }),
+  );
+  return rows;
+}
+
+class Guard extends Component<{ children: ReactNode }, { error: boolean }> {
+  state = { error: false };
+  static getDerivedStateFromError() {
+    return { error: true };
+  }
+  render() {
+    return this.state.error ? (
+      <p role="alert">Не удалось построить график. Проверьте данные расчёта.</p>
+    ) : (
+      this.props.children
+    );
+  }
+}
+
+export default function Plot({ source, ...props }: ComponentProps<typeof Chart> & { source?: Spec }) {
+  const rows = useMemo(
+    () =>
+      source && source.kind !== 'heatmap'
+        ? [
+            ['Серия', source.x, source.y],
+            ...source.series.flatMap((s) => s.points.map((p) => [caption(s.name), ...p])),
+          ]
+        : csv(props.option),
+    [source, props.option],
+  );
+  if (rows.length < 2) return <p role="status">Нет наблюдений для графика</p>;
+  return (
+    <div className="lab-plot">
+      {props.exportable && (
+        <button
+          type="button"
+          className="ghost sm lab-csv"
+          aria-label={'Сохранить CSV: ' + props.label}
+          onClick={() => downloadCSV(props.label, rows)}
+        >
+          CSV
+        </button>
+      )}
+      <Guard key={props.label}>
+        <Chart {...props} />
+      </Guard>
+    </div>
+  );
+}
+
+const translated: Record<string, string> = {
+  review_hist: 'Количество отзывов за окно наблюдения',
+  wilson_hist: 'Распределение рейтинга Вилсона',
+  genres_f1: 'F1 по каждому жанру',
+  hit_prevalence: 'Доля хитов при разных порогах отзывов',
+  rating_error: 'Ошибка прогноза рейтинга',
+};
+export function ChartPanel({ spec: s }: { spec: Spec }) {
+  const t = useChartTokens();
+  const colors = theme[t.dark ? 'dark' : 'light'];
+  const horizontal = s.kind === 'horizontal',
+    heat = s.kind === 'heatmap';
+  const categorical = ['bar', 'time', 'hist'].includes(s.kind) || horizontal;
+  const title =
+    translated[s.id] ?? (s.id.startsWith('fold_') ? 'Проверка по годам · ' + caption(s.y) : s.title);
+  const options = useMemo<EChartsOption>(() => {
+    const names =
+      s.series[0]?.points.map((p) =>
+        s.kind === 'hist'
+          ? Number(p[0]).toLocaleString('ru-RU', { maximumFractionDigits: 3 })
+          : caption(String(p[0])),
+      ) ?? [];
+    const category = {
+      type: 'category' as const,
+      data: names,
+      axisLabel: { hideOverlap: true, width: 138, overflow: 'truncate' as const },
+    };
+    const value = { type: 'value' as const, splitLine: { lineStyle: { color: t.line } } };
+    const binary = { type: 'category' as const, data: ['Не хит', 'Хит'] };
+    const series: SeriesOption[] = s.series.map((l) => {
+      if (heat)
+        return {
+          name: caption(l.name),
+          type: 'heatmap',
+          data: l.points,
+          label: { show: true, color: t.ink },
+        };
+      if (s.kind === 'scatter')
+        return {
+          name: caption(l.name),
+          type: 'scatter',
+          symbolSize: 6,
+          data: l.points,
+          itemStyle: { opacity: 0.64 },
+        };
+      if (s.kind === 'time' || s.kind === 'line')
+        return {
+          name: caption(l.name),
+          type: 'line',
+          showSymbol: l.points.length < 24,
+          lineStyle: { width: 2, type: ['Идеал', 'Случайная модель'].includes(l.name) ? 'dashed' : 'solid' },
+          data: categorical ? l.points.map((p) => p[1]) : l.points,
+          markPoint: s.optimum
+            ? {
+                data: [{ name: 'Оптимум', coord: s.optimum, value: s.optimum[0].toFixed(3) }],
+                symbolSize: 60,
+              }
+            : undefined,
+        };
+      return {
+        name: caption(l.name),
+        type: 'bar',
+        barMaxWidth: 28,
+        data: l.points.map((p) => p[1]),
+        itemStyle: { borderRadius: 3 },
+      };
+    });
+    return {
+      color: [colors['series-1'], colors['series-2'], colors['series-3'], colors['series-4']],
+      textStyle: { fontFamily: colors.font },
+      legend: { type: 'scroll', top: 0, left: 0, right: 0, textStyle: { color: t.muted } },
+      grid: { left: 6, right: 18, top: 65, bottom: 40, containLabel: true },
+      tooltip: {
+        trigger: heat || s.kind === 'scatter' ? 'item' : 'axis',
+        confine: true,
+        renderMode: 'richText',
+      },
+      xAxis: {
+        ...(heat ? binary : categorical && !horizontal ? category : value),
+        name: horizontal ? s.y : s.x,
+        nameLocation: 'middle',
+        nameGap: 30,
+      },
+      yAxis: {
+        ...(heat ? binary : horizontal ? category : value),
+        inverse: horizontal || heat,
+        name: caption(horizontal ? s.x : s.y),
+        nameGap: 10,
+        nameTextStyle: { align: 'left' },
+      },
+      visualMap: heat
+        ? {
+            min: 0,
+            max: Math.max(1, ...s.series.flatMap((l) => l.points.map((p) => p[2] ?? 0))),
+            show: false,
+            inRange: { color: [t.surface, t.s1] },
+          }
+        : undefined,
+      series,
+    };
+  }, [s, t, colors, horizontal, heat, categorical]);
+  return (
+    <section className="ml-panel" data-chart={s.id}>
+      <h2>{title}</h2>
+      <Plot
+        label={title}
+        option={options}
+        source={s}
+        exportable
+        height={horizontal ? Math.max(310, 32 * s.series[0].points.length + 120) : 335}
+      />
+    </section>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\analysis\theme.json
+### SIZE: 972 B   MODIFIED: 2026-12-29 17:01:13
+════════════════════════════════════════════════════════════════════════
+
+{
+  "light": {
+    "series-1": "#e0531f",
+    "series-2": "#3550c4",
+    "series-3": "#7a4cc4",
+    "series-4": "#b26f12",
+    "accent": "#c8410f",
+    "ink": "#16181d",
+    "muted": "#5a5f6b",
+    "surface": "#ffffff",
+    "surface-2": "#f7f5f0",
+    "line": "#e4e0d7",
+    "up": "#12795b",
+    "down": "#c0313f",
+    "font": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Text\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "radius": "14px"
+  },
+  "dark": {
+    "series-1": "#ff7a4d",
+    "series-2": "#8fa2ff",
+    "series-3": "#c39bff",
+    "series-4": "#f0b45a",
+    "accent": "#ff6b3d",
+    "ink": "#eceae4",
+    "muted": "#9ca1ac",
+    "surface": "#171a20",
+    "surface-2": "#1c1f26",
+    "line": "#2a2e37",
+    "up": "#4fd1a0",
+    "down": "#ff8592",
+    "font": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Text\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "radius": "14px"
+  }
 }
 

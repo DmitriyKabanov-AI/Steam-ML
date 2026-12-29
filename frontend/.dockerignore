@@ -1,8 +1,9 @@
-node_modules
-dist
 .env
 .env.*
-!.env.example
+data
+models/artifacts
 .git
-Dockerfile
-nginx.conf.template
+__pycache__
+
+spark-state/*
+!spark-state/.gitkeep
