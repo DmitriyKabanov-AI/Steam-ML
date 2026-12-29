@@ -161,17 +161,17 @@ def predict(body: PredictIn) -> dict[str, Any]:
 @app.get("/search")
 def search_games(q: str = Query(..., min_length=1), k: int = Query(10, ge=1, le=100)) -> list[dict[str, Any]]:
     vec = encoder().encode([q], normalize_embeddings=True)[0]
-    return vector_search(client(), vec, k=k)
+    return list(vector_search(client(), vec, k=k))
 
 
 @app.get("/lookup")
 def lookup(q: str = Query(..., min_length=1), k: int = Query(10, ge=1, le=100)) -> list[dict[str, Any]]:
-    return client().query(
+    return list(client().query(
         "SELECT app_id, name, genres, release_date FROM marts.embeddings "
         "WHERE positionCaseInsensitive(name, {q:String}) > 0 "
         "ORDER BY release_date DESC LIMIT {k:UInt32}",
         parameters={"q": q, "k": k},
-    ).named_results()
+    ).named_results())
 
 
 @app.get("/similar/{app_id}")
@@ -183,7 +183,7 @@ def similar(app_id: int, k: int = Query(10, ge=1, le=100)) -> list[dict[str, Any
     ).result_rows
     if not rows:
         raise HTTPException(404, "Игра не найдена в поисковом индексе")
-    return vector_search(ch, rows[0][0], k=k, exclude=app_id)
+    return list(vector_search(ch, rows[0][0], k=k, exclude=app_id))
 
 
 # --- ClickHouse helpers -----------------------------------------------------
@@ -191,7 +191,8 @@ def similar(app_id: int, k: int = Query(10, ge=1, le=100)) -> list[dict[str, Any
 
 def ch_rows(sql: str, parameters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     try:
-        return client().query(sql, parameters=parameters or {}).named_results()
+        # named_results() returns a GENERATOR in clickhouse-connect: materialize it.
+        return list(client().query(sql, parameters=parameters or {}).named_results())
     except Exception as exc:
         raise HTTPException(503, f"ClickHouse недоступен или запрос не выполнен: {exc}") from exc
 
