@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
+import './mlNavigation.css';
 import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../../components/ui';
 import { LoadState, useLoad } from '../Analytics';
@@ -40,6 +41,11 @@ export default function MlPage() {
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab');
   const active: TabId = isTabId(requested) ? requested : 'hit';
+  const section = active === 'data' ? 'data' : 'market';
+  const lastAnalyticsTab = useRef<Exclude<TabId, 'data'>>(active === 'data' ? 'hit' : active);
+  useEffect(() => {
+    if (active !== 'data') lastAnalyticsTab.current = active;
+  }, [active]);
   const data = report.data;
   const metrics = useMemo(() => data?.metrics ?? {}, [data]);
   const busy = !data && !report.error;
@@ -75,17 +81,26 @@ export default function MlPage() {
         </div>
       </header>
 
-      <TaskTabs active={active} statuses={statuses} onChange={id => setParams({ tab: id })} />
+      <TaskTabs scope="sections" active={section} onChange={id => {
+        if (id !== section) setParams({ tab: id === 'data' ? 'data' : lastAnalyticsTab.current });
+      }} />
 
-      <div role="tabpanel" id="ml-panel" aria-labelledby={`ml-tab-${active}`} tabIndex={-1} className="ml-panel-wrap">
-        {task && (
+      <div role="tabpanel" id="ml-panel" aria-labelledby={`ml-tab-${section}`} tabIndex={-1} className="ml-panel-wrap">
+        {section === 'market' && (
           <>
-            <LoadState error={report.error} loading={busy} reload={report.reload} />
-            {data && !data.metrics && <div className="notice">Отчёт не содержит метрик, поэтому значения не показаны.</div>}
-            {data && <TaskView key={task.id} task={task} metrics={metrics} shap={data.shap} />}
+            <TaskTabs scope="analytics" active={active} statuses={statuses} onChange={id => setParams({ tab: id })} />
+            <div role="tabpanel" id="ml-analytics-panel" aria-labelledby={`ml-analytics-tab-${active}`} tabIndex={-1} className="ml-panel-wrap">
+              {task && (
+                <>
+                  <LoadState error={report.error} loading={busy} reload={report.reload} />
+                  {data && !data.metrics && <div className="notice">Отчёт не содержит метрик, поэтому значения не показаны.</div>}
+                  {data && <TaskView key={task.id} task={task} metrics={metrics} shap={data.shap} />}
+                </>
+              )}
+              {active === 'market' && <MarketSection />}
+            </div>
           </>
         )}
-        {active === 'market' && <MarketSection />}
         {active === 'data' && (
           <>
             {report.error && <LoadState error={report.error} loading={false} reload={report.reload} />}

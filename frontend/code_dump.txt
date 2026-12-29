@@ -518,7 +518,7 @@ createRoot(document.getElementById('root')!).render(<HashRouter><Layout /></Hash
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\styles.css
-### SIZE: 57358 B   MODIFIED: 2026-12-18 23:05:22
+### SIZE: 67109 B   MODIFIED: 2026-12-29 16:04:05
 ════════════════════════════════════════════════════════════════════════
 
 /* Steam Launch Radar — interface system.
@@ -851,7 +851,7 @@ dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; fo
 .search-field > .spinner { position: absolute; right: 16px }
 .big { width: 100%; font-size: 16px; min-height: 54px; padding: 12px 44px 12px 48px; border-radius: 12px }
 .search-filter-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px }
-.search-filters { display: grid; grid-template-columns: repeat(2, minmax(95px, .7fr)) minmax(180px, 1.5fr) minmax(135px, 1fr) minmax(85px, .6fr) minmax(110px, .8fr); gap: 10px; align-items: start }
+.search-filters { display: grid; grid-template-columns: minmax(220px, 1.55fr) minmax(180px, 1.5fr) minmax(135px, 1fr) minmax(85px, .6fr) minmax(110px, .8fr); gap: 10px; align-items: start }
 .search-filters > label { display: grid; gap: 6px; font-size: 12px; font-weight: 600 }
 .search-filters > label input, .search-filters > label select { width: 100%; font-weight: 400 }
 .search-tools > small { font-size: 12px }
@@ -1252,6 +1252,101 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
 .ml-split-legend dd b { font-weight: 700 }
 .ml-scroll, .ml-panel, .ml-block { position: relative }
 
+/* Search release period and measured pipeline resources — same theme tokens. */
+.slr-spark { --spark-spark: var(--series-1); --spark-ml: var(--series-2); --spark-storage: var(--series-3); --spark-source: var(--series-4); --spark-other: var(--muted); }
+.slr-spark-head,.slr-spark-toolbar,.slr-spark-footer { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+.slr-spark-heading,.slr-spark-toolbar h3,.slr-spark-controls,.slr-spark-kinds,.slr-spark-links { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.slr-spark-heading>.icon { color:var(--accent); }
+.slr-spark-toolbar h3 small { font-weight:500; color:var(--muted); }
+.slr-spark-stats { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; margin:0; }
+.slr-spark-stats>div { min-width:0; border:1px solid var(--line); background:var(--surface-2); border-radius:var(--radius-sm); padding:11px 13px; }
+.slr-spark-stats dt { font-size:12px; color:var(--muted); }
+.slr-spark-stats dd { margin:5px 0 0; font-size:17px; font-weight:650; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.slr-spark-search { display:flex; align-items:center; gap:7px; padding-left:9px; border:1px solid var(--line-strong); border-radius:var(--radius-sm); background:var(--surface); color:var(--muted); }
+.slr-spark-search input { min-width:0; width:150px; border:0; background:transparent; min-height:32px; padding:5px 8px 5px 0; box-shadow:none; }
+.slr-spark-search:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+.slr-spark-search input:focus { outline:none; }
+.slr-spark-segment { display:flex; gap:3px; background:var(--surface-3); border-radius:var(--radius-sm); padding:3px; }
+.slr-spark-segment button { background:transparent; border-color:transparent; box-shadow:none; }
+.slr-spark-segment button[aria-pressed=true] { background:var(--surface); color:var(--ink); border-color:var(--line-strong); }
+.slr-spark-breakdown { display:grid; gap:9px; }
+.slr-spark-kinds button { gap:7px; }
+.slr-spark-kinds small { font-size:11px; }
+.slr-spark-dot { flex:none; width:8px; height:8px; display:inline-block; border-radius:50%; background:var(--kind-color,var(--muted)); }
+.slr-spark [data-kind=spark] { --kind-color:var(--spark-spark); }
+.slr-spark [data-kind=ml] { --kind-color:var(--spark-ml); }
+.slr-spark [data-kind=storage] { --kind-color:var(--spark-storage); }
+.slr-spark [data-kind=source] { --kind-color:var(--spark-source); }
+.slr-spark [data-kind=other] { --kind-color:var(--spark-other); }
+.slr-spark-breakdown-bar { display:flex; height:10px; gap:2px; border-radius:6px; overflow:hidden; background:var(--surface-3); }
+.slr-spark-breakdown-bar span { flex-basis:0; min-width:1px; background:var(--kind-color); transition:opacity .2s; }
+.slr-spark-breakdown-bar span[data-dim=true] { opacity:.22; }
+.slr-spark-scroll { max-width:100%; overflow:auto; border:1px solid var(--line); border-radius:var(--radius-sm); scrollbar-width:thin; max-height:610px; }
+.slr-spark-table { width:100%; min-width:1080px; border-collapse:separate; border-spacing:0; font-variant-numeric:tabular-nums; font-size:12px; text-align:left; }
+.slr-spark-table th,.slr-spark-table td { padding:12px 10px; border-bottom:1px solid var(--line); vertical-align:middle; white-space:nowrap; }
+.slr-spark-table thead th { position:sticky; top:0; z-index:2; color:var(--muted); background:var(--surface-2); font-weight:600; }
+.slr-spark-table tbody th { width:260px; min-width:220px; white-space:normal; font-weight:600; }
+.slr-spark-table tbody tr:hover { background:var(--surface-2); }
+.slr-spark-table tbody tr:last-child>* { border-bottom:0; }
+.slr-spark-stage { display:flex; align-items:flex-start; gap:8px; }
+.slr-spark-stage .slr-spark-dot { margin-top:5px; }
+.slr-spark-table small { display:block; font-size:10px; color:var(--muted); font-weight:400; white-space:normal; }
+.slr-spark-track { width:85px; background:var(--surface-3); border-radius:5px; height:8px; overflow:hidden; }
+.slr-spark-track i { display:block; height:100%; background:var(--kind-color); border-radius:5px; }
+.slr-spark-hot { color:var(--warn); font-weight:650; }
+.slr-spark-empty { padding:20px; text-align:center; }
+.slr-spark-meta { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+.slr-spark-footer { border-top:1px solid var(--line); padding-top:12px; }
+.slr-spark-links a { display:inline-flex; gap:5px; align-items:center; font-size:12px; }
+@media(max-width:850px) { .slr-spark-stats { grid-template-columns:repeat(2,minmax(0,1fr)); } .slr-spark-controls { width:100%; } }
+@media(max-width:420px) { .slr-spark-stats>div { padding:8px; } .slr-spark-stats dd { font-size:15px; } .slr-spark-search { width:100%; } .slr-spark-search input { width:100%; } }
+
+/* Release-year calendar — scoped to the search filter. */
+.year-picker { position:relative; display:grid; gap:6px; min-width:0; text-align:left; }
+.year-picker>label { color:var(--ink); font-size:12px; font-weight:600; }
+.year-picker .year-picker-trigger { width:100%; min-width:0; justify-content:flex-start; min-height:40px; padding:0 10px; gap:7px; font-weight:400; font-variant-numeric:tabular-nums; background:var(--surface); }
+.year-picker-trigger>span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; }
+.year-picker-trigger>.icon { color:var(--muted); }
+.year-picker-trigger[aria-expanded=true] { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 15%,transparent); }
+.year-picker .year-picker-trigger:hover { box-shadow:none; transform:none; border-color:var(--muted); }
+.year-picker-chevron { transition:transform .18s var(--ease-out); }
+.year-picker-chevron.open { transform:rotate(180deg); }
+.year-picker-popover { position:absolute; z-index:45; top:calc(100% + 6px); left:0; width:min(354px,calc(100vw - 32px)); max-width:calc(100vw - 32px); padding:12px; display:grid; gap:10px; background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow-pop); animation:menu-in .18s var(--ease-out) both; }
+.year-picker-top,.year-picker-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.year-picker-top h3 { font-size:14px; }
+.year-picker-top>button { min-height:28px; padding:0 7px; }
+.year-picker-modes,.year-picker-levels { display:grid; grid-template-columns:1fr 1fr; gap:3px; padding:3px; border-radius:10px; background:var(--surface-3); }
+.year-picker-modes button,.year-picker-levels button { min-height:31px; border:1px solid transparent; background:transparent; font-size:12px; padding:0 6px; border-radius:8px; color:var(--muted); box-shadow:none; }
+.year-picker-modes button[aria-pressed=true],.year-picker-levels button[aria-pressed=true] { border-color:var(--line-strong); background:var(--surface); color:var(--ink); }
+.year-picker-modes button:hover,.year-picker-levels button:hover { transform:none; box-shadow:none; background:var(--surface-2); }
+.year-picker-levels { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.year-picker-hint { font-size:12px; min-height:19px; line-height:1.5; color:var(--muted); }
+.year-picker-grid { position:relative; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; max-height:252px; overflow:auto; padding:3px; scrollbar-width:thin; overscroll-behavior:contain; }
+.year-picker-grid .year-picker-year { min-width:0; min-height:34px; padding:0 4px; border:1px solid transparent; border-radius:7px; background:var(--surface-2); color:var(--ink); font-size:12px; font-weight:550; font-variant-numeric:tabular-nums; box-shadow:none; }
+.year-picker-grid .year-picker-year:hover { border-color:var(--accent); color:var(--accent); transform:none; box-shadow:none; }
+.year-picker-grid .year-picker-year.selected { background:var(--accent-soft); color:var(--accent); }
+.year-picker-grid .year-picker-year.edge { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
+.year-picker-grid .year-picker-year.edge:hover { background:var(--accent-hover); color:var(--accent-ink); }
+.year-picker-footer { border-top:1px solid var(--line); padding-top:7px; }
+.year-picker-footer small { font-size:11px; }
+.year-picker-footer button { margin-left:auto; min-height:30px; color:var(--accent); }
+.year-picker-grid.view-month { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.year-picker-grid.view-day,.year-picker-weekdays { grid-template-columns:repeat(7,minmax(0,1fr)); }
+.year-picker-weekdays { display:grid; gap:4px; padding:0 3px; margin-bottom:-5px; text-align:center; font-size:11px; color:var(--muted); font-weight:600; }
+.year-picker-grid.view-day { max-height:none; }
+.year-picker-grid.view-day .year-picker-year { min-height:32px; }
+.year-picker-grid .year-picker-year.context { border-color:var(--line-strong); }
+.year-picker-nav { display:flex; align-items:center; justify-content:space-between; gap:5px; }
+.year-picker-nav-title { display:flex; align-items:center; justify-content:center; gap:2px; min-width:0; }
+.year-picker-nav .button,.year-picker-nav button { min-height:32px; padding:0 6px; border-radius:7px; }
+.year-picker-nav-title button { gap:3px; font-size:12px; }
+.year-picker-prev { transform:rotate(90deg); }
+.year-picker-next { transform:rotate(-90deg); }
+.year-picker-blank { min-width:0; }
+@media (max-width:520px) { .search-filters>.year-picker { grid-column:1/-1; } .year-picker-popover { width:min(354px,calc(100vw - 38px)); } }
+@media (min-width:1251px) and (max-width:1310px) { .search-filters { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (prefers-reduced-motion:reduce) { .year-picker-popover,.year-picker-chevron { animation:none; transition:none; } }
+
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\vite-env.d.ts
@@ -1465,6 +1560,257 @@ export function Skeleton({ rows = 3, chart = false }: { rows?: number; chart?: b
 
 
 ════════════════════════════════════════════════════════════════════════
+### FILE: src\components\YearPicker.tsx
+### SIZE: 14483 B   MODIFIED: 2026-12-29 16:00:49
+════════════════════════════════════════════════════════════════════════
+
+import { useEffect, useId, useRef, useState } from 'react';
+import { Icon } from './ui';
+
+export type DatePrecision = 'year' | 'month' | 'day';
+/** Inclusive keys: YYYY, YYYY-MM or YYYY-MM-DD, according to precision. */
+export type ReleaseDateRange = { precision: DatePrecision; from: string; to: string };
+
+type Props = {
+  min: number;
+  max: number;
+  value: ReleaseDateRange | null;
+  onChange: (value: ReleaseDateRange | null) => void;
+  knownBounds: boolean;
+  loading?: boolean;
+};
+
+const MONTHS = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
+const WEEKDAYS = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+const pad = (n: number) => String(n).padStart(2,'0');
+const yearKey = (y:number) => String(y).padStart(4,'0');
+const monthKey = (y:number,m:number) => `${yearKey(y)}-${pad(m)}`;
+const dayKey = (y:number,m:number,d:number) => `${monthKey(y,m)}-${pad(d)}`;
+export const daysInMonth = (y:number,m:number) => new Date(Date.UTC(y,m,0)).getUTCDate();
+const firstWeekday = (y:number,m:number) => (new Date(Date.UTC(y,m-1,1)).getUTCDay()+6)%7;
+
+/** Read the known precision only, never infer an unknown month/day. */
+export function releaseDateKey(date: string | undefined, precision: DatePrecision): string | undefined {
+  if(!date || !/^\d{4}(?:$|-)/.test(date)) return undefined;
+  const y=Number(date.slice(0,4));
+  if(!Number.isInteger(y)||y<1) return undefined;
+  if(precision==='year')return yearKey(y);
+  if(!/^\d{4}-\d{2}(?:$|-)/.test(date))return undefined;
+  const m=Number(date.slice(5,7));
+  if(m<1||m>12)return undefined;
+  if(precision==='month')return monthKey(y,m);
+  if(!/^\d{4}-\d{2}-\d{2}(?:$|T|\s)/.test(date))return undefined;
+  const d=Number(date.slice(8,10));
+  if(d<1||d>daysInMonth(y,m))return undefined;
+  return dayKey(y,m,d);
+}
+export function matchesReleaseDate(date:string|undefined, range:ReleaseDateRange|null) {
+  if(!range)return true;
+  const key=releaseDateKey(date,range.precision);
+  return key!==undefined&&key>=range.from&&key<=range.to;
+}
+const formatKey = (key:string,precision:DatePrecision) => {
+  if(precision==='year')return key;
+  if(precision==='month')return `${key.slice(5,7)}.${key.slice(0,4)}`;
+  return `${key.slice(8,10)}.${key.slice(5,7)}.${key.slice(0,4)}`;
+};
+const formatRange = (range:ReleaseDateRange) => range.from===range.to
+  ?formatKey(range.from,range.precision)
+  :`${formatKey(range.from,range.precision)} – ${formatKey(range.to,range.precision)}`;
+const fullRange = (min:number,max:number) => min===max?String(min):`${min} – ${max}`;
+type Bounds = { from: string; to: string };
+const ordered = (a:string,b:string):Bounds => a<=b?{from:a,to:b}:{from:b,to:a};
+const precisionRank:Record<DatePrecision,number>={year:0,month:1,day:2};
+const keyLength:Record<DatePrecision,number>={year:4,month:7,day:10};
+const stepLabels:Record<DatePrecision,string>={year:'год',month:'месяц',day:'день'};
+const yearOfKey=(key:string)=>Number(key.slice(0,4));
+const monthOfKey=(key:string)=>Number(key.slice(5,7));
+
+/** Two clicks at every level, with the selected period constraining the next level. */
+export default function YearPicker({ min, max, value, onChange, knownBounds, loading = false }: Props) {
+  const id=useId();
+  const root=useRef<HTMLDivElement>(null);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const grid=useRef<HTMLDivElement>(null);
+  const [open,setOpen]=useState(false);
+  const [view,setView]=useState<DatePrecision>('year');
+  const [years,setYears]=useState<Bounds|null>(null);
+  const [months,setMonths]=useState<Bounds|null>(null);
+  const [cursorYear,setCursorYear]=useState(min);
+  const [cursorMonth,setCursorMonth]=useState(1);
+  const [start,setStart]=useState<string|null>(null);
+  const [hover,setHover]=useState<string|null>(null);
+
+  const close=(restoreFocus=false)=>{
+    setOpen(false);setStart(null);setHover(null);
+    if(restoreFocus)trigger.current?.focus();
+  };
+  const show=()=>{
+    setView('year');setYears(null);setMonths(null);
+    setCursorYear(Math.max(min,Math.min(max,value?yearOfKey(value.from):max)));
+    setCursorMonth(1);setStart(null);setHover(null);setOpen(true);
+  };
+  useEffect(()=>{
+    if(!open)return;
+    const dismiss=(e:PointerEvent)=>{
+      if(!root.current?.contains(e.target as Node)){setOpen(false);setStart(null);setHover(null);}
+    };
+    document.addEventListener('pointerdown',dismiss);
+    return ()=>document.removeEventListener('pointerdown',dismiss);
+  },[open]);
+  useEffect(()=>{
+    if(!open)return;
+    // Focus at each drill-down and when the first boundary advances the
+    // calendar to the last selected year/month. Navigation arrows retain focus.
+    const d=start&&view==='day'?Math.min(Number(start.slice(8,10)),daysInMonth(cursorYear,cursorMonth)):1;
+    const key=view==='year'?(start??yearKey(cursorYear)):view==='month'?monthKey(cursorYear,cursorMonth):dayKey(cursorYear,cursorMonth,d);
+    const target=grid.current?.querySelector<HTMLButtonElement>(`[data-key="${key}"]`)??grid.current?.querySelector<HTMLButtonElement>('button[data-key]');
+    target?.focus({preventScroll:true});
+    if(target&&grid.current&&view==='year'){
+      const box=grid.current;
+      if(target.offsetTop<box.scrollTop||target.offsetTop+target.offsetHeight>box.scrollTop+box.clientHeight){
+        box.scrollTop=Math.max(0,target.offsetTop-box.clientHeight/2);
+      }
+    }
+  // Focus the newly opened step/endpoint, not every navigation click.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[open,view,start]);
+
+  const apply=(precision:DatePrecision,bounds:Bounds)=>{
+    onChange({precision,...bounds});close(true);
+  };
+  const choose=(key:string)=>{
+    if(start===null){
+      setStart(key);setHover(null);
+      // The selected years/months constrain the next level. Start in the
+      // lower boundary, then jump to the upper boundary for the second
+      // click. Navigation within those bounds remains available.
+      if(view==='month'&&years){
+        setCursorMonth(monthOfKey(key));
+        setCursorYear(yearOfKey(years.to));
+      }
+      if(view==='day'&&months){
+        setCursorYear(yearOfKey(months.to));
+        setCursorMonth(monthOfKey(months.to));
+      }
+      return;
+    }
+    const selected=ordered(start,key);
+    setStart(null);setHover(null);
+    if(view==='year'){
+      setYears(selected);setMonths(null);
+      setCursorYear(yearOfKey(selected.from));setCursorMonth(1);setView('month');
+    }else if(view==='month'){
+      setMonths(selected);
+      setCursorYear(yearOfKey(selected.from));setCursorMonth(monthOfKey(selected.from));setView('day');
+    }else{
+      apply('day',selected);
+    }
+  };
+  const backToYears=()=>{
+    setStart(null);setHover(null);setMonths(null);
+    if(years)setCursorYear(yearOfKey(years.from));
+    setView('year');
+  };
+  const backToMonths=()=>{
+    if(!years)return;
+    const key=months?.from??years.from+'-01';
+    setCursorYear(yearOfKey(key));setCursorMonth(monthOfKey(key));
+    setStart(null);setHover(null);setView('month');
+  };
+
+  const minYear=years?yearOfKey(years.from):min;
+  const maxYear=years?yearOfKey(years.to):max;
+  const minMonth=months?.from??monthKey(minYear,1);
+  const maxMonth=months?.to??monthKey(maxYear,12);
+  const currentMonth=monthKey(cursorYear,cursorMonth);
+  const moveYear=(delta:number)=>{
+    const y=cursorYear+delta;
+    if(y>=minYear&&y<=maxYear){setCursorYear(y);setHover(null);}
+  };
+  const moveMonth=(delta:number)=>{
+    const d=new Date(Date.UTC(cursorYear,cursorMonth-1+delta,1));
+    const y=d.getUTCFullYear(),m=d.getUTCMonth()+1,key=monthKey(y,m);
+    if(key>=minMonth&&key<=maxMonth){setCursorYear(y);setCursorMonth(m);setHover(null);}
+  };
+  const previousDisabled=view==='month'?cursorYear<=minYear:currentMonth<=minMonth;
+  const nextDisabled=view==='month'?cursorYear>=maxYear:currentMonth>=maxMonth;
+
+  let displayed:Bounds|null=start!==null?ordered(start,hover??start):view==='year'?years:view==='month'?months:null;
+  // When reopening, project the previous committed range onto the current
+  // level, without inventing unknown finer-grained boundaries.
+  if(!displayed&&value&&precisionRank[value.precision]>=precisionRank[view]){
+    const len=keyLength[view], projected={from:value.from.slice(0,len),to:value.to.slice(0,len)};
+    const low=view==='year'?yearKey(min):view==='month'?monthKey(minYear,1):minMonth+'-01';
+    const high=view==='year'?yearKey(max):view==='month'?monthKey(maxYear,12):maxMonth+'-31';
+    if(projected.from>=low&&projected.to<=high)displayed=projected;
+  }
+  const label=loading?'Загрузка…':value?formatRange(value):knownBounds?fullRange(min,max):'Все даты';
+  const unit=stepLabels[view];
+  const hint=start===null
+    ?`Выберите первый и последний ${unit}. Для одного — два клика.`
+    :`Начало: ${formatKey(start,view)}. Выберите последний ${unit}.`;
+
+  const calendarButton=(key:string,body:string|number,aria:string,columns:number)=>{
+    const selected=displayed!==null&&key>=displayed.from&&key<=displayed.to;
+    const edge=selected&&(key===displayed?.from||key===displayed?.to);
+    return <button type="button" key={key} data-key={key} aria-label={aria} aria-pressed={selected}
+      className={'year-picker-year'+(selected?' selected':'')+(edge?' edge':'')}
+      onMouseEnter={()=>{if(start!==null)setHover(key);}}
+      onFocus={()=>{if(start!==null)setHover(key);}}
+      onClick={()=>choose(key)}
+      onKeyDown={e=>{
+        const offset=({ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns} as Record<string,number>)[e.key];
+        if(offset===undefined&&e.key!=='Home'&&e.key!=='End')return;
+        e.preventDefault();
+        const buttons=Array.from(grid.current?.querySelectorAll<HTMLButtonElement>('button[data-key]')??[]);
+        const index=buttons.indexOf(e.currentTarget);
+        const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,index+offset));
+        buttons[next]?.focus();
+      }}>{body}</button>;
+  };
+
+  return <div className="year-picker" ref={root}
+    onBlur={e=>{if(e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget as Node))close();}}
+    onKeyDown={e=>{if(e.key==='Escape'&&open){e.preventDefault();e.stopPropagation();close(true);}}}>
+    <label htmlFor={id}>Дата релиза</label>
+    <button id={id} ref={trigger} type="button" className="year-picker-trigger" title={label}
+      aria-haspopup="dialog" aria-expanded={open} aria-controls={open?`${id}-calendar`:undefined}
+      aria-label={`Дата релиза: ${label}`} disabled={loading} onClick={()=>open?close():show()}>
+      <svg className="icon" aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2m4 0h2"/>
+      </svg><span>{label}</span><Icon name="chevron" size={16} className={open?'year-picker-chevron open':'year-picker-chevron'}/>
+    </button>
+    {open&&<div className="year-picker-popover" id={`${id}-calendar`} role="dialog" aria-label="Календарь дат релиза">
+      <div className="year-picker-top"><h3>Дата релиза</h3><button type="button" className="ghost sm" aria-label="Закрыть календарь" onClick={()=>close(true)}><Icon name="close" size={15}/></button></div>
+      <p className="year-picker-hint" aria-live="polite">{hint}</p>
+      {view!=='year'&&<div className="year-picker-nav">
+        <button type="button" className="ghost sm" aria-label={view==='month'?'Предыдущий год':'Предыдущий месяц'} disabled={previousDisabled} onClick={()=>view==='month'?moveYear(-1):moveMonth(-1)}><Icon name="chevron" className="year-picker-prev" size={16}/></button>
+        <div className="year-picker-nav-title">
+          {view==='day'&&<button type="button" className="ghost sm" aria-label={`Выбрать месяц: ${MONTHS[cursorMonth-1]}`} onClick={backToMonths}>{MONTHS[cursorMonth-1]}<Icon name="chevron" size={13}/></button>}
+          <button type="button" className="ghost sm" aria-label={`Выбрать год: ${cursorYear}`} onClick={backToYears}>{cursorYear}<Icon name="chevron" size={13}/></button>
+        </div>
+        <button type="button" className="ghost sm" aria-label={view==='month'?'Следующий год':'Следующий месяц'} disabled={nextDisabled} onClick={()=>view==='month'?moveYear(1):moveMonth(1)}><Icon name="chevron" className="year-picker-next" size={16}/></button>
+      </div>}
+      {view==='day'&&<div className="year-picker-weekdays" aria-hidden="true">{WEEKDAYS.map(d=><span key={d}>{d}</span>)}</div>}
+      <div className={`year-picker-grid view-${view}`} ref={grid} role="group" aria-label={view==='year'?'Доступные годы':view==='month'?'Доступные месяцы':'Дни месяца'} onMouseLeave={()=>setHover(null)}>
+        {view==='year'&&Array.from({length:Math.max(0,max-min+1)},(_,i)=>min+i).map(y=>calendarButton(yearKey(y),y,String(y),5))}
+        {view==='month'&&MONTHS.map((m,i)=>calendarButton(monthKey(cursorYear,i+1),m,`${m} ${cursorYear}`,3))}
+        {view==='day'&&Array.from({length:firstWeekday(cursorYear,cursorMonth)},(_,i)=><span className="year-picker-blank" aria-hidden="true" key={`blank-${i}`}/>)}
+        {view==='day'&&Array.from({length:daysInMonth(cursorYear,cursorMonth)},(_,i)=>i+1).map(d=>calendarButton(dayKey(cursorYear,cursorMonth,d),d,formatKey(dayKey(cursorYear,cursorMonth,d),'day'),7))}
+      </div>
+      <div className="year-picker-footer">
+        {view==='year'&&value&&<small>Выбрано: {formatRange(value)}</small>}
+        {view==='month'&&years&&<button type="button" className="ghost sm" aria-label="Применить выбранные годы целиком" onClick={()=>apply('year',years)}>Весь период</button>}
+        {view==='day'&&months&&<button type="button" className="ghost sm" aria-label="Применить выбранные месяцы целиком" onClick={()=>apply('month',months)}>Весь период</button>}
+        <button type="button" className="ghost sm" onClick={()=>{onChange(null);close(true);}}>Все даты</button>
+      </div>
+    </div>}
+  </div>;
+}
+
+
+════════════════════════════════════════════════════════════════════════
 ### FILE: src\components\middle\.gitkeep
 ### SIZE: 1 B   MODIFIED: 2026-12-18 10:30:18
 ════════════════════════════════════════════════════════════════════════
@@ -1573,13 +1919,14 @@ return <><PageHead title="Будет ли игра хитом?" description="О�
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\Search.tsx
-### SIZE: 12091 B   MODIFIED: 2026-12-18 10:30:18
+### SIZE: 10524 B   MODIFIED: 2026-12-29 16:04:05
 ════════════════════════════════════════════════════════════════════════
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, Game } from '../api';
 import { genreLabel, PageHead, pct } from './Analytics';
 import Choice from '../components/Choice';
+import YearPicker, { matchesReleaseDate, releaseDateKey, type ReleaseDateRange } from '../components/YearPicker';
 import { useMetadata, options, splitValues } from '../components/metadata';
 import { useSearchParams } from 'react-router-dom';
 import { Icon, Rank, Segmented, Skeleton } from '../components/ui';
@@ -1588,35 +1935,30 @@ export default function Search(){
   const [params]=useSearchParams();
   const [q,setQ]=useState(()=>params.get('q')?.slice(0,4000)||''),[mode,setMode]=useState<'search'|'lookup'>(()=>params.get('mode')==='lookup'?'lookup':'search'),[similar,setSimilar]=useState<Game>();
   const [rows,setRows]=useState<Game[]>(),[status,setStatus]=useState(''),[error,setError]=useState(false),[version,setVersion]=useState(0);
-  const [from,setFrom]=useState(''),[to,setTo]=useState(''),[genres,setGenres]=useState<string[]>([]),[sort,setSort]=useState('default'),[limit,setLimit]=useState(24),[minSimilarity,setMinSimilarity]=useState('');
-  const [enriching,setEnriching]=useState(false),[enrichFailed,setEnrichFailed]=useState(false);
-  const [extra,setExtra]=useState<Game[]>([]);
-  const [resultKey,setResultKey]=useState('');
-  const requestKey=`${mode}:${q.trim()}:${similar?.app_id??''}:${version}`;
-  const cache=useRef(new Map<number,Game>());
+  const [dateRange,setDateRange]=useState<ReleaseDateRange|null>(null),[genres,setGenres]=useState<string[]>([]),[sort,setSort]=useState('default'),[limit,setLimit]=useState(25),[minSimilarity,setMinSimilarity]=useState('');
+  const [bounds,setBounds]=useState<{min_year:number|null;max_year:number|null}>();
+  const [boundsFailed,setBoundsFailed]=useState(false);
   const meta=useMetadata();
-  const filters=Boolean(from||to||genres.length),needMetadata=filters||sort==='new'||sort==='old';
-  const remember=(games:Game[])=>{for(const g of games)if(g.release_date||g.genres)cache.current.set(g.app_id,g)};
-  useEffect(()=>{const text=q.trim();setRows(undefined);setExtra([]);setStatus('');setError(false);setEnrichFailed(false);if(!similar&&text.length<3)return;const ctrl=new AbortController();const timer=setTimeout(()=>{setStatus('Ищем в опубликованном каталоге…');const url=similar?`/similar/${similar.app_id}?k=50`:`/${mode}?q=${encodeURIComponent(text)}${mode==='search'?'&k=50':''}`;api<Game[]>(url,undefined,ctrl.signal).then(r=>{if(ctrl.signal.aborted)return;remember(r);setRows(r);setResultKey(requestKey);setStatus('')}).catch(e=>{if(!ctrl.signal.aborted){setError(true);setStatus(e.message)}})},550);return()=>{clearTimeout(timer);ctrl.abort()}},[q,mode,similar,version]);
-  // /lookup returns only ID and name. Enrich from existing semantic results only when needed;
-  // join exclusively by App ID, never by approximate title or a neighbouring game's metadata.
-  useEffect(()=>{setEnriching(false);setEnrichFailed(false);setExtra([]);if(resultKey!==requestKey||mode!=='lookup'||similar||!needMetadata||!rows?.length||rows.every(r=>cache.current.has(r.app_id)))return;const c=new AbortController();setEnriching(true);api<Game[]>(`/search?q=${encodeURIComponent(q.trim())}&k=50`,undefined,c.signal).then(r=>{if(!c.signal.aborted){remember(r);setExtra(r)}}).catch(()=>{if(!c.signal.aborted)setEnrichFailed(true)}).finally(()=>{if(!c.signal.aborted)setEnriching(false)});return()=>c.abort()},[rows,mode,similar,needMetadata,q,resultKey,requestKey]);
-  const all=useMemo(()=>{const byId=new Map(extra.map(r=>[r.app_id,r]));return (rows??[]).map(r=>({...cache.current.get(r.app_id),...byId.get(r.app_id),...r,...(mode==='lookup'&&!similar?{similarity:undefined}:{})}))},[rows,extra,mode,similar]);
+  useEffect(()=>{const c=new AbortController();api<{min_year:number|null;max_year:number|null}>('/dashboard/search-bounds',undefined,c.signal).then(r=>{if(!c.signal.aborted)setBounds(r)}).catch(()=>{if(!c.signal.aborted)setBoundsFailed(true)});return()=>c.abort()},[]);
+  const minYear=bounds?.min_year??1900,maxYear=bounds?.max_year??2100;
+  const knownBounds=bounds?.min_year!=null&&bounds?.max_year!=null;
+  // The default full catalog range does not exclude games with missing dates.
+  const filters=Boolean(dateRange||genres.length);
+  useEffect(()=>{const text=q.trim();setRows(undefined);setStatus('');setError(false);if(!similar&&text.length<3)return;const ctrl=new AbortController();const timer=setTimeout(()=>{setStatus('Ищем в опубликованном каталоге…');const url=similar?`/similar/${similar.app_id}?k=50`:`/${mode}?q=${encodeURIComponent(text)}${mode==='search'?'&k=50':''}`;api<Game[]>(url,undefined,ctrl.signal).then(r=>{if(ctrl.signal.aborted)return;setRows(r);setStatus('')}).catch(e=>{if(!ctrl.signal.aborted){setError(true);setStatus(e.message)}})},550);return()=>{clearTimeout(timer);ctrl.abort()}},[q,mode,similar,version]);
+  const all=useMemo(()=>rows??[],[rows]);
   const genreOptions=options([...meta.genres.map(o=>o.value),...all.flatMap(g=>splitValues(g.genres||''))],genreLabel);
-  const invalidYear=(v:string)=>v!==''&&(!Number.isInteger(Number(v))||Number(v)<1900||Number(v)>2100);
-  const invalidRange=invalidYear(from)||invalidYear(to)||Boolean(from&&to&&Number(from)>Number(to));
   const yearOf=(g:Game)=>{const y=Number(g.release_date?.slice(0,4));return Number.isInteger(y)&&y>0?y:undefined};
-  const unknown=all.filter(g=>((from||to)&&yearOf(g)===undefined)||(genres.length&&!g.genres)).length;
-  const filtered=invalidRange?[]:all.filter(g=>{const y=yearOf(g);if(from&&(!y||y<Number(from)))return false;if(to&&(!y||y>Number(to)))return false;if(genres.length&&(!g.genres||!genres.some(v=>splitValues(g.genres||'').includes(v))))return false;if((mode==='search'||similar)&&minSimilarity!==''&&(g.similarity==null||g.similarity<Number(minSimilarity)/100))return false;return true});
+  const unknown=all.filter(g=>(dateRange&&releaseDateKey(g.release_date,dateRange.precision)===undefined)||(genres.length&&!g.genres)).length;
+  const filtered=all.filter(g=>{if(!matchesReleaseDate(g.release_date,dateRange))return false;if(genres.length&&(!g.genres||!genres.some(v=>splitValues(g.genres||'').includes(v))))return false;if((mode==='search'||similar)&&minSimilarity!==''&&(g.similarity==null||g.similarity<Number(minSimilarity)/100))return false;return true});
   if(sort==='name')filtered.sort((a,b)=>(a.name||'').localeCompare(b.name||''));
   if(sort==='new'||sort==='old')filtered.sort((a,b)=>{const x=yearOf(a),y=yearOf(b);if(x===undefined)return y===undefined?0:1;if(y===undefined)return -1;return sort==='new'?y-x:x-y});
-  const reset=()=>{setFrom('');setTo('');setGenres([]);setSort('default');setMinSimilarity('');setLimit(24)};
+  const reset=()=>{setDateRange(null);setGenres([]);setSort('default');setMinSimilarity('');setLimit(25)};
   return <><PageHead title="Найдите похожую игру" description="Исследуйте конкурентов по описанию, названию или сходству с конкретной игрой."/>
     <section className="panel search-tools"><div className="search-mode"><Segmented label="Режим поиска" value={similar?undefined:mode} onChange={v=>{setSimilar(undefined);setMode(v)}} options={[{value:'search',label:'По описанию'},{value:'lookup',label:'По названию'}]}/>{similar&&<span className="tag accent">Похожие игры</span>}</div><div className="search-field"><Icon name="search" size={20}/><input className="big" type="search" aria-label="Поисковый запрос" value={q} maxLength={4000} onChange={e=>{setSimilar(undefined);setQ(e.target.value)}} placeholder={mode==='search'?'Опишите игру по-английски, например Cozy farming RPG with fishing':'Название игры, например Stardew Valley'}/>{status&&!error&&<span className="spinner" aria-hidden="true"/>}</div>
-      <div className="search-filter-head"><h3>Фильтры результатов</h3><button type="button" className="ghost sm" onClick={reset}><Icon name="reset" size={15}/>Сбросить</button></div><div className="search-filters"><label>Год от<input type="number" min="1900" max="2100" placeholder="Любой" value={from} onChange={e=>setFrom(e.target.value)}/></label><label>Год до<input type="number" min="1900" max="2100" placeholder="Любой" value={to} onChange={e=>setTo(e.target.value)}/></label><Choice label="Жанры (любой из выбранных)" options={genreOptions} values={genres} onChange={setGenres} placeholder="Все жанры"/><label>Сортировка<select value={sort} onChange={e=>setSort(e.target.value)}><option value="default">По порядку API</option><option value="new">Сначала новые</option><option value="old">Сначала старые</option><option value="name">По названию</option></select></label><label>На странице<select value={limit} onChange={e=>setLimit(+e.target.value)}><option value="12">12</option><option value="24">24</option><option value="50">50</option></select></label>{(mode==='search'||similar)&&<label>Сходство от<select value={minSimilarity} onChange={e=>setMinSimilarity(e.target.value)}><option value="">Любое</option>{[20,40,60,80,90].map(v=><option key={v} value={v}>{v}%</option>)}</select></label>}</div>
-      <small>Фильтры применяются к ответу API: до {mode==='lookup'&&!similar?20:50} игр, а не ко всему каталогу. {mode==='lookup'&&!similar?'Годы и жанры проверяются только при наличии метаданных.':''}</small>{invalidRange&&<div className="notice error">Введите годы от 1900 до 2100: начальный год не должен быть больше конечного.</div>}</section>
-    {similar&&<div className="panel-heading"><h2>Похожие на «{similar.name||similar.app_id}»</h2><button type="button" onClick={()=>setSimilar(undefined)}><Icon name="arrow" size={16} className="flip-x"/>Вернуться к запросу</button></div>}{status&&error&&<div className="notice error" role="alert">{status}<button onClick={()=>setVersion(v=>v+1)}><Icon name="refresh" size={16}/>Повторить</button></div>}{status&&!error&&<div className="grid" role="status" aria-label={status}>{Array.from({length:6},(_,i)=><div className="game-card skeleton-card" key={i}><i className="sk-cover"/><Skeleton rows={3}/></div>)}</div>}{enriching&&<div className="notice" role="status">Уточняем годы и жанры для совпавших App ID…</div>}{enrichFailed&&<div className="notice">Не удалось уточнить метаданные поиска по названию. Используются только ранее подтверждённые значения.</div>}{filters&&unknown>0&&<div className="notice compact">У {unknown} из {all.length} результатов нет подтверждённых данных для выбранных фильтров. Они не включены в отфильтрованный список.</div>}
-    {!similar&&q.trim().length<3&&!status&&<section className="panel search-empty"><Icon name="search" size={28}/><h2>Поиск по каталогу Steam</h2><p>Опишите механики и сеттинг по-английски или введите название игры. Минимум три символа.</p><div className="try">{['Open world survival game with crafting','Cozy farming RPG with fishing'].map(t=><button type="button" className="chip" key={t} onClick={()=>{setSimilar(undefined);setMode('search');setQ(t)}}>{t}</button>)}</div></section>}{rows&&<div className="panel-heading"><h2>Результаты поиска</h2><span className="muted">Показано {Math.min(limit,filtered.length)} из {filtered.length} · получено {all.length}</span></div>}{rows&&!filtered.length&&!enriching&&!invalidRange&&<section className="panel search-empty"><Icon name="close" size={28}/><h2>Нет подтверждённых совпадений</h2><p>Измените запрос или ослабьте фильтры.</p></section>}<div className="grid">{filtered.slice(0,limit).map((g,i)=><GameCard key={`${similar?.app_id||0}-${g.app_id}`} game={g} position={i+1} index={i} onSimilar={()=>{setSimilar(g);window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}}/>)}</div></>
+      <div className="search-filter-head"><h3>Фильтры результатов</h3><button type="button" className="ghost sm" onClick={reset}><Icon name="reset" size={15}/>Сбросить</button></div><div className="search-filters"><YearPicker min={minYear} max={maxYear} knownBounds={knownBounds} loading={!bounds&&!boundsFailed} value={dateRange} onChange={setDateRange}/><Choice label="Жанры (любой из выбранных)" options={genreOptions} values={genres} onChange={setGenres} placeholder="Все жанры"/><label>Сортировка<select value={sort} onChange={e=>setSort(e.target.value)}><option value="default">По порядку API</option><option value="new">Сначала новые</option><option value="old">Сначала старые</option><option value="name">По названию</option></select></label><label>На странице<select value={limit} onChange={e=>setLimit(+e.target.value)}><option value="10">10</option><option value="25">25</option><option value="50">50</option></select></label>{(mode==='search'||similar)&&<label>Сходство от<select value={minSimilarity} onChange={e=>setMinSimilarity(e.target.value)}><option value="">Любое</option>{[20,40,60,80,90].map(v=><option key={v} value={v}>{v}%</option>)}</select></label>}</div>
+      <small>Фильтры применяются к ответу API: до {mode==='lookup'&&!similar?20:50} игр, а не ко всему каталогу. {mode==='lookup'&&!similar?'Дата и жанры берутся из поискового индекса.':''}</small>{boundsFailed&&<div className="notice compact">Не удалось загрузить границы каталога. Доступен выбор годов с 1900 по 2100.</div>}</section>
+    {similar&&<div className="panel-heading"><h2>Похожие на «{similar.name||similar.app_id}»</h2><button type="button" onClick={()=>setSimilar(undefined)}><Icon name="arrow" size={16} className="flip-x"/>Вернуться к запросу</button></div>}{status&&error&&<div className="notice error" role="alert">{status}<button onClick={()=>setVersion(v=>v+1)}><Icon name="refresh" size={16}/>Повторить</button></div>}{status&&!error&&<div className="grid" role="status" aria-label={status}>{Array.from({length:6},(_,i)=><div className="game-card skeleton-card" key={i}><i className="sk-cover"/><Skeleton rows={3}/></div>)}</div>}{filters&&unknown>0&&<div className="notice compact">У {unknown} из {all.length} результатов нет подтверждённых данных для выбранных фильтров. Они не включены в отфильтрованный список.</div>}
+    {!similar&&q.trim().length<3&&!status&&<section className="panel search-empty"><Icon name="search" size={28}/><h2>Поиск по каталогу Steam</h2><p>Опишите механики и сеттинг по-английски или введите название игры. Минимум три символа.</p><div className="try">{['Open world survival game with crafting','Cozy farming RPG with fishing'].map(t=><button type="button" className="chip" key={t} onClick={()=>{setSimilar(undefined);setMode('search');setQ(t)}}>{t}</button>)}</div></section>}{rows&&<div className="panel-heading"><h2>Результаты поиска</h2><span className="muted">Показано {Math.min(limit,filtered.length)} из {filtered.length} · получено {all.length}</span></div>}{rows&&!filtered.length&&<section className="panel search-empty"><Icon name="close" size={28}/><h2>Нет подтверждённых совпадений</h2><p>Измените запрос или ослабьте фильтры.</p></section>}<div className="grid">{filtered.slice(0,limit).map((g,i)=><GameCard key={`${similar?.app_id||0}-${g.app_id}`} game={g} position={i+1} index={i} onSimilar={()=>{setSimilar(g);window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}}/>)}</div></>
 }
 
 
@@ -1757,7 +2099,7 @@ export function useChartTokens(): ChartTokens {
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\DataSection.tsx
-### SIZE: 9571 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 7406 B   MODIFIED: 2026-12-29 15:10:06
 ════════════════════════════════════════════════════════════════════════
 
 import { useMemo } from 'react';
@@ -1768,6 +2110,7 @@ import type { OverviewData } from '../Analytics';
 import { horizontalOption } from './chartOptions';
 import { useChartTokens } from './chartTokens';
 import { fmt, fmtInt, fmtPct, isNum } from './format';
+import SparkPanel from './SparkPanel';
 import { asRec } from './logic';
 import SummaryCards from './SummaryCards';
 import type { Metrics } from './types';
@@ -1792,12 +2135,8 @@ export default function DataSection({ metrics }: { metrics: Metrics }) {
   const load = useLoad<OverviewData>('/dashboard/overview');
   const d = load.data;
   const spark = asRec(metrics.spark);
-  const stages = useMemo<[string, number][]>(() => Object.entries(asRec(spark.stage_seconds)).filter((e): e is [string, number] => isNum(e[1]) && e[1] >= 0).sort((a, b) => b[1] - a[1]), [spark]);
-  const stageOpt = useMemo(() => horizontalOption(stages, t.s2, t, { tipName: 'Секунды', digits: 1 }), [stages, t]);
   const sizes = useMemo<[string, number][]>(() => (isNum(d?.core_games) && isNum(d?.indexed_games) ? [['Игры с метками', d.core_games], ['Игры в индексе', d.indexed_games]] : []), [d]);
   const sizeOpt = useMemo(() => horizontalOption(sizes, t.s1, t, { tipName: 'Игры', digits: 0 }), [sizes, t]);
-  const config: [string, unknown][] = [['Версия Spark', spark.version], ['Master', spark.master], ['Ядра', spark.cores], ['Память driver', spark.driver_memory], ['Память executor', spark.executor_memory], ['Parallelism', spark.parallelism], ['Shuffle partitions', spark.shuffle_partitions], ['Строк до очистки', spark.rows_before], ['Строк после очистки', spark.rows_after], ['Время этапов, с', spark.total_seconds]];
-  const actual = config.filter(([, v]) => isNum(v) || (typeof v === 'string' && v.trim()));
   const hitShare = isNum(d?.core_games) && d.core_games > 0 && isNum(d?.hits) ? d.hits / d.core_games : undefined;
   const coverage = d?.label_summary?.complete_review_coverage;
 
@@ -1836,25 +2175,6 @@ export default function DataSection({ metrics }: { metrics: Metrics }) {
             </section>
           </div>
 
-          <section className="ml-panel" aria-labelledby="ml-d-spark">
-            <div className="ml-block-head">
-              <h2 id="ml-d-spark">Spark: как это считалось</h2>
-              <p>Конфигурация проекта: PySpark 3.5.5, Parquet и временные признаки. Параметры конкретного запуска берутся только из отчёта.</p>
-            </div>
-            {actual.length > 0 && (
-              <dl className="ml-facts cols">
-                {actual.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{isNum(v) ? fmt(v, Number.isInteger(v) ? 0 : 2) : String(v)}</dd></div>)}
-              </dl>
-            )}
-            {stages.length > 0 && (
-              <>
-                <Chart exportable label="Время этапов Spark" height={Math.max(220, stages.length * 34 + 50)} option={stageOpt} />
-                <p className="sr-only">{stages.map(([k, v]) => `${k}: ${fmt(v, 1)} с`).join('; ')}.</p>
-              </>
-            )}
-            {!actual.length && !stages.length && <p className="ml-note">В отчёте нет данных о ресурсах Spark и длительности этапов. Они появятся здесь, когда будет опубликован раздел metrics.spark.</p>}
-          </section>
-
           <div className="ml-grid-2">
             <section className="ml-panel" aria-labelledby="ml-d-path">
               <div className="ml-block-head"><h2 id="ml-d-path">Путь данных</h2><p>Схема процесса, а не статус запущенного DAG. Прогресс и ошибки смотрите в Airflow. Новые данные не заменяют текущую модель автоматически.</p></div>
@@ -1872,6 +2192,7 @@ export default function DataSection({ metrics }: { metrics: Metrics }) {
           </div>
         </>
       )}
+      <SparkPanel spark={spark} />
     </div>
   );
 }
@@ -2742,6 +3063,197 @@ export default function ShapPanel({ task }: { task: 'hit' | 'rating' }) {
       <img className="ml-shap" src={src} alt="Столбчатая диаграмма глобальной важности признаков SHAP для выбранной модели" loading="lazy" onError={() => setBroken(true)} />
     </section>
   );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\sparkExport.ts
+### SIZE: 4353 B   MODIFIED: 2026-12-29 15:10:05
+════════════════════════════════════════════════════════════════════════
+
+// Minimal standards-compliant XLSX (uncompressed ZIP + inline-string OOXML).
+// No dependency or remote CDN is needed; strings are never interpreted as formulas.
+type Cell = string | number | null | undefined;
+const encoder = new TextEncoder();
+const xml = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const crcTable = Array.from({length:256}, (_, n) => {
+  for (let i=0;i<8;i++) n = (n & 1) ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+  return n >>> 0;
+});
+function crc32(data: Uint8Array) {
+  let n=0xffffffff;
+  for (const b of data) n=crcTable[(n ^ b) & 255] ^ (n >>> 8);
+  return (n ^ 0xffffffff) >>> 0;
+}
+function zipStored(files: Record<string,string>): Blob {
+  const local: ArrayBuffer[] = [], central: ArrayBuffer[] = [];
+  let offset=0, size=0, count=0;
+  for (const [name,text] of Object.entries(files)) {
+    const n=encoder.encode(name), d=encoder.encode(text), crc=crc32(d);
+    const h=new Uint8Array(30+n.length+d.length), v=new DataView(h.buffer);
+    v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(12,33,true);
+    v.setUint32(14,crc,true);v.setUint32(18,d.length,true);v.setUint32(22,d.length,true);v.setUint16(26,n.length,true);
+    h.set(n,30);h.set(d,30+n.length);local.push(h.buffer);
+    const c=new Uint8Array(46+n.length), w=new DataView(c.buffer);
+    w.setUint32(0,0x02014b50,true);w.setUint16(4,20,true);w.setUint16(6,20,true);w.setUint16(14,33,true);
+    w.setUint32(16,crc,true);w.setUint32(20,d.length,true);w.setUint32(24,d.length,true);w.setUint16(28,n.length,true);w.setUint32(42,offset,true);
+    c.set(n,46);central.push(c.buffer);offset+=h.length;size+=c.length;count++;
+  }
+  const end=new ArrayBuffer(22), v=new DataView(end);
+  v.setUint32(0,0x06054b50,true);v.setUint16(8,count,true);v.setUint16(10,count,true);v.setUint32(12,size,true);v.setUint32(16,offset,true);
+  return new Blob([...local,...central,end],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+export function buildStageWorkbook(rows: Cell[][]): Blob {
+  const base='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const pkg='http://schemas.openxmlformats.org/package/2006/relationships';
+  const sheet=rows.map((row,i)=>`<row r="${i+1}">${row.map((cell,j)=>{
+    const ref=String.fromCharCode(65+j)+(i+1);
+    if(typeof cell==='number'&&Number.isFinite(cell)) return `<c r="${ref}"><v>${cell}</v></c>`;
+    if(cell==null)return `<c r="${ref}"/>`;
+    return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(String(cell))}</t></is></c>`;
+  }).join('')}</row>`).join('');
+  return zipStored({
+    '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+    '_rels/.rels':`<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    'xl/workbook.xml':`<workbook xmlns="${base}" xmlns:r="${rel}"><sheets><sheet name="Этапы расчёта" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels':`<Relationships xmlns="${pkg}"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    'xl/worksheets/sheet1.xml':`<worksheet xmlns="${base}"><cols><col min="1" max="1" width="9" customWidth="1"/><col min="2" max="2" width="54" customWidth="1"/><col min="3" max="16" width="22" customWidth="1"/></cols><sheetData>${sheet}</sheetData><autoFilter ref="A1:P${rows.length}"/></worksheet>`,
+  });
+}
+export function downloadStageWorkbook(rows: Cell[][]) {
+  const url=URL.createObjectURL(buildStageWorkbook(rows));
+  const a=document.createElement('a');a.href=url;a.download='spark-stages.xlsx';a.click();
+  window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\SparkPanel.tsx
+### SIZE: 13607 B   MODIFIED: 2026-12-29 15:10:05
+════════════════════════════════════════════════════════════════════════
+
+import { useMemo, useState } from 'react';
+import { Icon } from '../../components/ui';
+import { fmt, fmtInt, isNum } from './format';
+import { asRec } from './logic';
+import { downloadStageWorkbook } from './sparkExport';
+import type { Rec } from './types';
+
+const KINDS = {spark:'Spark',ml:'ML',storage:'Хранилище',source:'Источники',other:'Без категории'} as const;
+type Kind = keyof typeof KINDS;
+type Stage = Rec & {id:string;name:string;kind:Kind;seconds:number;order:number};
+const n = (v:unknown) => isNum(v) ? v : undefined;
+const txt = (v:unknown) => typeof v==='string' && v.trim()?v:'—';
+const numberText = (v:unknown) => isNum(v)?fmt(v,Number.isInteger(v)?0:2):txt(v);
+const percent = (v:unknown) => isNum(v)?`${fmt(v,1)}%`:'—';
+const gib = (v:unknown) => isNum(v)?`${fmt(v,2)} ГиБ`:'—';
+function duration(v:unknown) {
+  if(!isNum(v)||v<0)return '—';
+  if(v<1)return `${fmtInt(v*1000)} мс`;
+  if(v<10)return `${fmt(v,1)} с`;
+  const sec=Math.round(v);
+  return sec<60?`${sec} с`:`${Math.floor(sec/60)} мин ${sec%60} с`;
+}
+function getStages(spark:Rec): Stage[] {
+  const detailed=(Array.isArray(spark.stages)?spark.stages:[]).flatMap((raw,i)=>{
+    const r=asRec(raw);
+    if(!isNum(r.seconds)||r.seconds<0||typeof r.name!=='string') return [];
+    const kind=typeof r.kind==='string'&&Object.hasOwn(KINDS,r.kind)?r.kind as Kind:'other';
+    return [{...r,id:`${String(r.id??i)}-${i}`,name:r.name,kind,seconds:r.seconds,order:i+1}];
+  });
+  return detailed.length?detailed:Object.entries(asRec(spark.stage_seconds)).flatMap(([name,seconds],i)=>isNum(seconds)&&seconds>=0?[{id:`legacy-${i}`,name,kind:'other' as const,seconds,order:i+1}]:[]);
+}
+const share = (v:number,total:number)=>total>0?v/total*100:0;
+const shareText=(v:number,total:number)=>total>0?(v>0&&share(v,total)<.1?'<0,1%':percent(share(v,total))):'—';
+function Metric({label,value,title}:{label:string;value:string;title?:string}) {
+  return <div title={title}><dt>{label}</dt><dd>{value}</dd></div>;
+}
+export default function SparkPanel({spark}:{spark:Rec}){
+  const [query,setQuery]=useState(''),[sort,setSort]=useState<'time'|'order'>('time'),[kind,setKind]=useState<Kind|'all'>('all');
+  const stages=useMemo(()=>getStages(spark),[spark]);
+  const total=stages.reduce((s,r)=>s+r.seconds,0),max=Math.max(0,...stages.map(r=>r.seconds));
+  const groups=(Object.keys(KINDS) as Kind[]).map(k=>({kind:k,count:stages.filter(r=>r.kind===k).length,seconds:stages.filter(r=>r.kind===k).reduce((s,r)=>s+r.seconds,0)})).filter(r=>r.count);
+  const visible=stages.filter(r=>(kind==='all'||r.kind===kind)&&r.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))).sort((a,b)=>sort==='time'?b.seconds-a.seconds||a.order-b.order:a.order-b.order);
+  const missing=Array.isArray(spark.missing_groups)?spark.missing_groups.length:0;
+  const sessions=Array.isArray(spark.spark_sessions)?spark.spark_sessions.map(asRec):[];
+  const cores=typeof spark.master==='string'?(/^local\[(\d+)\]$/.exec(spark.master)?.[1]??null):null;
+  const selectionShare=isNum(spark.rows_before)&&spark.rows_before>0&&isNum(spark.rows_after)&&spark.rows_after>=0&&spark.rows_after<=spark.rows_before&&typeof spark.row_scope==='string'?100*spark.rows_after/spark.rows_before:undefined;
+  const scope=typeof spark.row_scope==='string'?spark.row_scope:undefined;
+  const exportRows=()=>downloadStageWorkbook([
+    ['№','Этап','Тип','Время, с','Доля, %','Строк','Единица строк','CPU сред., %','CPU пик, %','RAM пик, ГиБ','RAM конец, ГиБ','RAM лимит, ГиБ','Диск + пик, ГиБ','Свободно в конце, ГиБ','CPU доступно','Расчёт'],
+    ...visible.map(r=>[r.order,r.name,KINDS[r.kind],r.seconds,total>0?share(r.seconds,total):undefined,n(r.rows),typeof r.row_unit==='string'?r.row_unit:undefined,n(r.cpu_avg_pct),n(r.cpu_peak_pct),n(r.ram_peak_gib),n(r.ram_end_gib),n(r.ram_limit_gib),n(r.disk_peak_delta_gib),n(r.disk_end_free_gib),n(r.cpu_available),txt(spark.run_id)])
+  ]);
+  const hasConfig=['version','master','cores','driver_memory','executor_memory','parallelism','shuffle_partitions','rows_before','rows_after'].some(k=>spark[k]!=null);
+  return <section className="ml-panel slr-spark" id="spark" aria-labelledby="ml-d-spark">
+    <div className="slr-spark-head">
+      <div className="slr-spark-heading"><Icon name="spark" size={21}/><h2 id="ml-d-spark">Spark · Как это считалось</h2>{typeof spark.master==='string'&&<span className="ml-chip">{spark.master.startsWith('local')?'local':spark.master}</span>}{typeof spark.version==='string'&&<span className="ml-chip">Spark {spark.version}</span>}</div>
+      {typeof spark.run_id==='string'&&<small>Расчёт <code>{spark.run_id}</code></small>}
+    </div>
+    {!stages.length&&!hasConfig?<div className="notice">Для опубликованной модели телеметрия не записана. После следующего успешного расчёта и публикации здесь появятся реальные показатели времени и ресурсов.</div>:<>
+      {missing>0&&<div className="notice compact">Частичная телеметрия: для {missing} этапов пайплайна отсутствуют замеры. Сумма учитывает только записанные этапы.</div>}
+      <dl className="slr-spark-stats">
+        <Metric label="Строк исходного каталога" value={fmtInt(spark.rows_before)} title={scope}/>
+        <Metric label="Строк после отбора" value={fmtInt(spark.rows_after)} title={scope}/>
+        <Metric label="Потоки Spark" value={cores??numberText(spark.cores)}/>
+        <Metric label="Память драйвера" value={numberText(spark.driver_memory)}/>
+        <Metric label="Parallelism" value={numberText(spark.parallelism)}/>
+        <Metric label="Shuffle partitions" value={numberText(spark.shuffle_partitions)}/>
+        <Metric label="Сумма этапов" value={duration(stages.length?total:spark.total_seconds)}/>
+        <Metric label="Доля отбора" value={percent(selectionShare)} title={scope}/>
+        <Metric label="Режим ML" value={txt(spark.ml_mode)}/>
+        <Metric label="CPU · пик" value={percent(spark.cpu_peak_pct)}/>
+        <Metric label="RAM · пик" value={gib(spark.ram_peak_gib)}/>
+        <Metric label="RAM · лимит" value={gib(spark.ram_limit_gib)}/>
+        <Metric label="Диск · минимум свободно" value={gib(spark.disk_min_free_gib)}/>
+        <Metric label="RAM · конец последнего этапа" value={gib(spark.ram_end_gib)}/>
+        <Metric label="Диск · свободно в конце" value={gib(spark.disk_end_free_gib)}/>
+        <Metric label="CPU · доступно (макс.)" value={numberText(spark.cpu_available)}/>
+        <Metric label="Spark-сессий записано" value={sessions.length?fmtInt(sessions.length):'—'}/>
+        <Metric label="Этапов с замерами" value={fmtInt(stages.length)}/>
+        <Metric label="Память executor" value={numberText(spark.executor_memory)}/>
+        <Metric label="Интервал замеров" value={isNum(spark.sample_interval_seconds)?duration(spark.sample_interval_seconds):'—'}/>
+      </dl>
+      {scope&&<p className="ml-note">{scope}. Это не доля валидных строк отзывов.</p>}
+      {stages.length>0&&<>
+        <div className="slr-spark-toolbar">
+          <h3>Время по этапам <span className="ml-chip" aria-live="polite">{visible.length}/{stages.length}</span> <small>Σ {duration(total)}</small></h3>
+          <div className="slr-spark-controls">
+            <label className="slr-spark-search"><Icon name="search" size={16}/><input aria-label="Фильтр этапов по названию" type="search" placeholder="Фильтр этапов" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+            <div className="slr-spark-segment" role="group" aria-label="Порядок стадий"><button type="button" className="sm" aria-pressed={sort==='time'} onClick={()=>setSort('time')}>По времени</button><button type="button" className="sm" aria-pressed={sort==='order'} onClick={()=>setSort('order')}>По порядку</button></div>
+            <button type="button" className="sm" disabled={!visible.length} onClick={exportRows} title="Скачать отфильтрованные этапы в Excel"><Icon name="download" size={16}/>Excel</button>
+          </div>
+        </div>
+        <div className="slr-spark-breakdown">
+          <div className="slr-spark-kinds" role="group" aria-label="Тип этапа">
+            <button type="button" className="sm" aria-pressed={kind==='all'} onClick={()=>setKind('all')}>Все <b>{stages.length}</b></button>
+            {groups.map(g=><button type="button" className="sm" key={g.kind} aria-pressed={kind===g.kind} onClick={()=>setKind(g.kind)} title={`${duration(g.seconds)} · ${shareText(g.seconds,total)}`}><i className="slr-spark-dot" data-kind={g.kind}/>{KINDS[g.kind]} <b>{g.count}</b><small>{shareText(g.seconds,total)}</small></button>)}
+          </div>
+          {total>0&&<div className="slr-spark-breakdown-bar" role="img" aria-label={groups.map(g=>`${KINDS[g.kind]}: ${shareText(g.seconds,total)}`).join('; ')}>{groups.filter(g=>g.seconds>0).map(g=><span key={g.kind} data-kind={g.kind} data-dim={kind!=='all'&&kind!==g.kind} style={{flexGrow:g.seconds}} title={`${KINDS[g.kind]} · ${duration(g.seconds)} · ${shareText(g.seconds,total)}`}/>)}</div>}
+        </div>
+        <div className="slr-spark-scroll" tabIndex={0} role="region" aria-label="Ресурсы и время по этапам">
+          <table className="slr-spark-table"><thead><tr>{['Этап','Доля','Время','Строк','CPU сред. / пик','RAM пик','RAM конец','Диск + пик','Свободно в конце'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+          <tbody>{visible.map(r=><tr key={r.id}>
+            <th scope="row"><div className="slr-spark-stage"><span className="mono muted">{String(r.order).padStart(2,'0')}</span><i className="slr-spark-dot" data-kind={r.kind} title={KINDS[r.kind]}/><span>{r.name}<small>{KINDS[r.kind]}</small></span></div></th>
+            <td><div className="slr-spark-track" aria-hidden="true"><i data-kind={r.kind} style={{width:`${max?100*r.seconds/max:0}%`}}/></div></td>
+            <td title={`${fmt(r.seconds,3)} с`}><b>{duration(r.seconds)}</b><small>{shareText(r.seconds,total)}</small></td>
+            <td title={txt(r.row_unit)}>{fmtInt(r.rows)}{typeof r.row_unit==='string'&&<small>{r.row_unit}</small>}</td>
+            <td className={isNum(r.cpu_peak_pct)&&r.cpu_peak_pct>=90?'slr-spark-hot':''}>{percent(r.cpu_avg_pct)} / {percent(r.cpu_peak_pct)}</td>
+            <td className={isNum(r.ram_peak_gib)&&isNum(r.ram_limit_gib)&&r.ram_peak_gib>=.9*r.ram_limit_gib?'slr-spark-hot':''} title={`Лимит: ${gib(r.ram_limit_gib)}`}>{gib(r.ram_peak_gib)}</td>
+            <td>{gib(r.ram_end_gib)}</td><td>{gib(r.disk_peak_delta_gib)}</td><td>{gib(r.disk_end_free_gib)}</td>
+          </tr>)}</tbody></table>
+          {!visible.length&&<p className="slr-spark-empty">Нет этапов по выбранным фильтрам.</p>}
+        </div>
+        <p className="ml-note">Полоса — относительно самого долгого этапа; процент — доля суммы записанных этапов. CPU — доля доступных контейнеру ядер, RAM — cgroup (включая page cache), диск — свободное место файловой системы проекта. Пики по замерам раз в секунду и на границах этапов; для коротких этапов CPU может отсутствовать. Сканирование источников включает загрузку и ожидание источника, но не паузы между задачами. ClickHouse работает в отдельном контейнере; его CPU/RAM не входят в эти замеры.</p>
+      </>}
+      {!stages.length&&<p className="ml-note">Длительности и ресурсы этапов в этом отчёте не записаны.</p>}
+      {typeof spark.master==='string'&&<div className="slr-spark-meta"><span>Master <code>{spark.master}</code></span>{typeof spark.app_id==='string'&&<span>Последний записанный App ID <code>{spark.app_id}</code></span>}{sessions.length>1&&<span>Конфигурация последней Spark-сессии</span>}</div>}
+    </>}
+    <div className="slr-spark-footer"><small>Spark работает в локальном режиме проекта; отдельного Spark Master нет.</small><div className="slr-spark-links">
+      <a href="/docs" target="_blank" rel="noreferrer">Документация API <Icon name="external" size={14}/></a>
+      {window.location.port==='18476'&&<><a href={`${window.location.protocol}//${window.location.hostname}:18477/`} target="_blank" rel="noreferrer">Airflow <Icon name="external" size={14}/></a><a href={`${window.location.protocol}//${window.location.hostname}:18478/lab`} target="_blank" rel="noreferrer">JupyterLab <Icon name="external" size={14}/></a></>}
+    </div></div>
+  </section>;
 }
 
 

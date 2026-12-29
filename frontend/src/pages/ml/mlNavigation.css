@@ -1,0 +1,22 @@
+/* Two report sections, with a separate scrollable analytics task strip. */
+.ml-tabs > .ml-tab {
+  flex: 1 0 auto;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.ml-analytics-tabs {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-3);
+  border: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scroll-snap-type: x proximity;
+}
+
+:root[data-theme=dark] .ml-analytics-tabs { background: var(--bg) }

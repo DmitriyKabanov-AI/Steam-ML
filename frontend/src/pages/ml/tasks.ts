@@ -133,11 +133,17 @@ export const TASKS: TaskDef[] = [
   },
 ];
 
-export const TAB_DEFS: { id: TabId; name: string; icon: string }[] = [
-  ...TASKS.map(t => ({ id: t.id as TabId, name: t.name, icon: t.icon })),
-  { id: 'market', name: 'Аналитика рынка', icon: 'market' },
-  { id: 'data', name: 'Данные и Spark', icon: 'data' },
+type TabDef = { id: TabId; name: string; icon: string };
+
+export const SECTION_TABS: TabDef[] = [
+  { id: 'market', name: 'Аналитика', icon: 'market' },
+  { id: 'data', name: 'Данные по моделям', icon: 'data' },
 ];
 
-export const isTabId = (v: string | null): v is TabId => !!v && TAB_DEFS.some(t => t.id === v);
+export const ANALYTICS_TABS: TabDef[] = [
+  ...TASKS.map(t => ({ id: t.id, name: t.name, icon: t.icon })),
+  { id: 'market', name: 'Обзор рынка', icon: 'market' },
+];
+
+export const isTabId = (v: string | null): v is TabId => v === 'data' || ANALYTICS_TABS.some(t => t.id === v);
 export const taskById = (id: string): TaskDef | undefined => TASKS.find(t => t.id === (id as TaskId));
