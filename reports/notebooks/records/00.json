@@ -1,0 +1,1 @@
+{"step": "00", "source": "synthetic", "charts": [{"id": "source_rows", "sha256": "aa545d7d70c80ae5e8ea3849187670f44c1ebf04290dfa5d5b44cb42f9cbd688", "series": [{"name": "Объём", "points": [["Каталог", 1120], ["reviews.parquet", 440355]]}]}]}

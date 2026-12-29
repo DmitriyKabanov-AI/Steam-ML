@@ -1,0 +1,134 @@
+.lab-scope,
+.lab-single,
+.lab-plot,
+.lab-nav,
+.lab-scope .ml-grid-2 > * {
+  min-width: 0;
+}
+.lab-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border-bottom: 1px solid var(--line);
+  margin-top: -6px;
+}
+.lab-nav button.ghost {
+  position: relative;
+  padding: 9px 5px 12px;
+  min-height: 40px;
+  color: var(--muted);
+  font-size: 13px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  box-shadow: none;
+  transform: none;
+}
+.lab-nav button:hover,
+.lab-nav button[aria-current] {
+  color: var(--ink);
+}
+.lab-nav button[aria-current]::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 4px;
+}
+.lab-context,
+.lab-tools,
+.lab-tools label,
+.lab-context label {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-width: 0;
+  font-size: 13px;
+}
+.lab-context {
+  justify-content: space-between;
+}
+.lab-context b {
+  color: var(--ink);
+}
+.lab-tools input,
+.lab-tools select,
+.lab-context select {
+  max-width: 100%;
+  width: auto;
+  min-width: 0;
+  min-height: 34px;
+  height: 36px;
+  font-size: 13px;
+}
+.lab-tools input {
+  width: 190px;
+}
+.lab-scope .ml-kpi-value {
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.lab-data .ml-table th:first-child,
+.lab-data .ml-table td:first-child {
+  text-align: left;
+}
+.lab-data {
+  position: relative;
+}
+.lab-pager {
+  justify-content: flex-end;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.lab-toast {
+  background: var(--surface-2);
+  color: var(--up);
+  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+}
+.lab-plot {
+  position: relative;
+}
+.lab-csv {
+  position: absolute;
+  top: 0;
+  right: 82px;
+  z-index: 1;
+  color: var(--muted);
+}
+.lab-scope .ml-panel .ml-scroll {
+  max-width: 100%;
+}
+@media (max-width: 700px) {
+  .lab-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .lab-nav button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  .lab-nav button[aria-current]::before {
+    bottom: 0;
+  }
+  .lab-context label,
+  .lab-context select {
+    width: 100%;
+  }
+  .lab-tools input {
+    flex: 1;
+  }
+}
+
+.lab-scope .ml-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+}
+@media (max-width: 700px) {
+  .lab-scope .ml-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

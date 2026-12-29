@@ -1,0 +1,8 @@
+RADAR_ANALYTICS_MODE=synthetic python tests/compare_charts.py
+8 prior charts compared 0.0
+RADAR_ANALYTICS_MODE=synthetic python tests/reproduce.py
+{"run_id": "206346a418384f65959aac23a684bad2", "stage": "cohorts_validated", "at": "2026-12-29T13:55:38.449398+00:00", "elapsed_seconds": 0.2183}
+{"run_id": "206346a418384f65959aac23a684bad2", "stage": "holdout_scored", "at": "2026-12-29T13:55:38.680809+00:00", "elapsed_seconds": 0.4497}
+{"run_id": "206346a418384f65959aac23a684bad2", "stage": "backtest_scored", "at": "2026-12-29T13:55:39.891999+00:00", "elapsed_seconds": 1.6608}
+{"run_id": "206346a418384f65959aac23a684bad2", "stage": "snapshot_ready", "at": "2026-12-29T13:55:40.007145+00:00", "elapsed_seconds": 1.776}
+{'source': 'synthetic', 'dataset_version': '6c31ec83dece83b7694b24a10798db7cdc5736a6421e19abb1da62a3d22db86e', 'original': '4e25241805ab4594a4baa8e4e58afe7d', 'repeat': '206346a418384f65959aac23a684bad2', 'comparisons': 3460, 'max_abs_error': 0.0, 'tolerance': 1e-06}

@@ -2,6 +2,69 @@
 
 A reproducible data engineering and machine learning project for Steam game research. Explore past launches, find similar games and estimate early launch outcomes before release. It is a retrospective research prototype for publishers, studios and market analysts. It does not predict sales or revenue.
 
+## Аналитика шести задач
+
+Раздел «Качество моделей» позволяет проверить, как модель распознаёт хиты, оценивает рейтинг и жанры, сравнить поиск и сегменты и изучить рынок. На вкладке «Обзор» внутри задачи остаётся опубликованный отчёт. Дополнительные экраны читают версионированный снимок. Выбор исторического расчёта не меняет модель в API.
+
+### Быстрый старт для существующей установки
+
+Распакуйте патч в корень Steam Launch Radar с текущим Compose и настройками. Для работающих сервисов выполните из корня проекта
+
+```bash
+docker compose --profile frontend run --rm --build --no-deps frontend && docker compose restart api
+```
+
+Если есть опубликованные веса, локальный энкодер и обработанные таблицы этого запуска, подготовьте новый снимок без повторной публикации. Команда пересчитает бэктест и обучит сравнительную текстовую модель.
+
+```bash
+docker compose exec -T engine python -m utils.analytics.pipeline
+```
+
+Для остановленной установки с заполненным окружением используйте `make up`. Для новой выборки пройдите тетради 00–06 по порядку. Если промежуточные файлы уже удалены, следуйте [инструкции восстановления](docs/RUNBOOK.md). Старый обзор можно открыть и без снимка. Проверки без производственных данных описаны ниже.
+
+```mermaid
+flowchart LR
+  A["Каталог и отзывы"] --> B["Spark и Parquet"]
+  B --> C["Обучение и проверка по времени"]
+  C --> D["Снимок аналитики"]
+  D --> E["FastAPI /api/v1"]
+  E --> F["Шесть вкладок React"]
+  D --> G["Jupyter и PNG"]
+  B --> H["ClickHouse"]
+  H --> I["Штатный обзор рынка"]
+```
+
+| Переменная | Назначение |
+|---|---|
+| `CH_PASSWORD`, `JUPYTER_TOKEN`, `SERVER_BIND_IP`, `JUPYTER_HOST_PORT` | Настройки действующего Compose. Секреты остаются локальными. |
+| `RADAR_MODE`, `RADAR_CONFIG` | Существующий режим sample/full и путь к YAML. |
+| `REVIEW_SNAPSHOT`, `RADAR_CUTOFF_EVIDENCE` | Проверенная дата среза и её обоснование для тетради 02. |
+| `COMPLETE_REVIEW_COVERAGE` | Только при подтверждённой полноте отсутствие отзыва считается нулём. |
+| `RADAR_TRAIN_END`, `RADAR_VALID_END` | Исключающие правые границы. Даты в формате YYYY-MM-DD. |
+| `RADAR_COST_FP`, `RADAR_COST_FN` | Цена ложного хита и пропуска. Задайте обе переменные либо оставьте обе пустыми. |
+| `RADAR_QRELS` | Локальный JSON с оценками релевантности для поиска. |
+| `RADAR_ANALYTICS_MODE` | По умолчанию project. Режим synthetic только для изолированных проверок. |
+| `RADAR_ROOT`, `RADAR_API_URL` | Корень проекта и базовый адрес API для тетрадей. |
+| `RADAR_CHECK_DIR`, `RADAR_NOTEBOOK_ENGINE` | Папка тестов и выбор nbconvert либо papermill. |
+| `ML_THREADS` | Потоки CatBoost. Настраиваются в пределах лимитов текущего контейнера. |
+
+Новые переменные, отсутствующие в Compose, передавайте через `docker compose exec -e` либо окружение ядра Jupyter. Параметры из локального .env не попадают в контейнер автоматически, если Compose их не передаёт.
+
+Модели сравниваются внутри задачи. Для хита важны высокая PR-AUC и низкий Brier, для рейтинга — низкая MAE, для жанров — высокий Micro-F1, для поиска — NDCG@K. Выбор порога зависит от цены ошибок. Выигрыш по одной метрике не гарантирует экономии. Подробнее в [описании метрик](docs/METRICS.md) и [результатах проверки](REPORT.md).
+
+### Проверки в изолированной среде
+
+```bash
+python -m venv .venv-analytics
+. .venv-analytics/bin/activate
+python -m pip install -r requirements-analytics.txt
+make lint
+make test
+make notebooks-check
+```
+
+Синтетические проверки не требуют ключей, внешнего каталога Steam и работающей базы. Для `make spark-check` нужна Java. Для `make build` и `make browser-check` нужны Node, npm и Chromium. Инструкции по запуску и откату приведены в [RUNBOOK](docs/RUNBOOK.md). Показатели ниже относятся к прежнему серверному запуску, их нельзя смешивать с синтетическим отчётом из архива.
+
 ## Project status — 2026-12-17
 
 The historical pipeline (notebooks 00–06) has completed and is the currently published version (v1). The first recurring Steam API refresh (v2 candidate) is running through Airflow, with a cutoff of **2026-12-16 UTC**. The candidate is not yet trained or published. The existing dashboard and models remain available during collection. Historical cleanup (07) is not confirmed.

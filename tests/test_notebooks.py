@@ -1,0 +1,174 @@
+"""Execute the 14 maintained notebooks in separate kernels and verify outputs."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import nbformat
+import numpy as np
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from utils.analytics.source import output, put, read
+from utils.common import ROOT
+
+EXPECTED = {
+    "00": {"source_rows"},
+    "01": {"years_0"},
+    "02": {"review_hist", "wilson_hist"},
+    "03": {"genres_f1"},
+    "04": {"hit_prevalence", "shap_hit"},
+    "05": {"rating_error", "shap_rating"},
+    "06": {"shap_hit", "shap_rating", "market_trend"},
+    "07": {"storage"},
+    "01_data_quality": {"missing", "source_rows"},
+    "02_features_drift": {"drift", "shap_rating", "shap_hit"},
+    "03_models_compare": {
+        "roc_curve",
+        "pr_curve",
+        "confusion",
+        "prediction",
+        "genres_f1",
+        "rating_error",
+        "ranking",
+        "clusters",
+        "market_trend",
+    },
+    "04_backtest": {"fold_hit", "fold_rating", "fold_genre"},
+    "05_calibration_threshold_cost": {"calibration_curve", "threshold_cost", "business"},
+    "06_forecast_business_impact": {"time_hit", "time_rating", "business"},
+}
+
+
+def execute() -> None:
+    from scripts.api import app
+
+    base = output() / "notebooks"
+    base.mkdir(parents=True, exist_ok=True)
+    originals = sorted((ROOT / "models/notebooks").glob("0[0-7]_*.ipynb"))
+    extra = [ROOT / "notebooks" / f"{step}.ipynb" for step in list(EXPECTED)[8:]]
+    paths = originals + extra
+    assert len(originals) == 8 and len(extra) == 6
+    env = {
+        **os.environ,
+        "RADAR_ROOT": str(ROOT),
+        "RADAR_CHECK_DIR": str(output().resolve()),
+        "RADAR_ANALYTICS_MODE": "synthetic",
+        "RADAR_COST_FP": "1",
+        "RADAR_COST_FN": "4",
+        "MPLBACKEND": "Agg",
+        "OPENBLAS_NUM_THREADS": "1",
+        "OMP_NUM_THREADS": "1",
+        "ML_THREADS": "2",
+        "PYTHONPATH": str(ROOT) + os.pathsep + os.getenv("PYTHONPATH", ""),
+    }
+    items = []
+    mappings = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, path in enumerate(paths):
+            step = path.stem[:2] if i < 8 else path.stem
+            print("EXECUTE", path.name, flush=True)
+            command = [
+                sys.executable,
+                "-m",
+                "nbconvert",
+                "--execute",
+                "--to",
+                "notebook",
+                "--ExecutePreprocessor.timeout=360",
+                "--ExecutePreprocessor.kernel_name=python3",
+                "--output-dir",
+                tmp,
+                str(path),
+            ]
+            if os.getenv("RADAR_NOTEBOOK_ENGINE") == "papermill":
+                command = [
+                    sys.executable,
+                    str(ROOT / "tests/local_papermill.py"),
+                    str(path),
+                    str(Path(tmp) / path.name),
+                ]
+            result = subprocess.run(
+                command,
+                env=env,
+                cwd=ROOT,
+                timeout=600,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            if result.returncode:
+                raise AssertionError(result.stdout[-6000:])
+            note = nbformat.read(Path(tmp) / path.name, as_version=4)
+            cells = [c for c in note.cells if c.cell_type == "code"]
+            assert cells and all(
+                c.execution_count is not None and not any(o.output_type == "error" for o in c.outputs)
+                for c in cells
+            )
+            figures = read(base / "records" / f"{step}.json")["charts"]
+            ids = {r["id"] for r in figures}
+            assert ids >= EXPECTED[step], (step, ids)
+            for rec in figures:
+                dest = base / "after" / (rec["id"] + ".png")
+                assert hashlib.sha256(dest.read_bytes()).hexdigest() == rec["sha256"]
+                with Image.open(dest) as im:
+                    assert im.width >= 600 and im.height >= 300 and np.asarray(im.convert("L")).std() > 3
+                if rec["id"] in mappings:
+                    assert rec["series"] == mappings[rec["id"]], rec["id"]
+                mappings[rec["id"]] = rec["series"]
+            items.append(
+                dict(
+                    name=path.name, code_cells=len(cells), executed=len(cells), errors=0, charts=sorted(ids)
+                )
+            )
+    with TestClient(app) as api:
+        res = api.get("/api/v1/metrics")
+        assert res.status_code == 200
+        snap = res.json()
+        diffs = []
+        for spec in snap["charts"]:
+            assert spec["id"] in mappings, spec["id"]
+            for a, b in zip(mappings[spec["id"]], spec["series"], strict=True):
+                assert a["name"] == b["name"]
+                for x, y in zip(a["points"], b["points"], strict=True):
+                    assert len(x) == len(y)
+                    for left, right in zip(x, y):
+                        if isinstance(left, str):
+                            assert left == right
+                        else:
+                            diffs.append(abs(left - right))
+        for step in list(EXPECTED)[8:]:
+            observed = read(base / "records" / f"{step}.numbers.json")
+            for key, v in observed.items():
+                model, metric = key.split(".", 1)
+                diffs.append(abs(snap["models"][model][metric] - v))
+        assert len(diffs) > 0 and max(diffs) <= 1e-6
+        manifest = dict(
+            engine=os.getenv("RADAR_NOTEBOOK_ENGINE", "nbconvert"),
+            source=snap["source"],
+            run_id=snap["run_id"],
+            dataset_version=snap["dataset_version"],
+            notebooks=items,
+            unique_charts=len(mappings),
+            numeric_comparisons=len(diffs),
+            max_abs_error=max(diffs),
+            tolerance=1e-6,
+        )
+        put(base / "manifest.json", manifest)
+        print(json.dumps({k: v for k, v in manifest.items() if k != "notebooks"}), flush=True)
+
+
+def test_notebooks(monkeypatch):
+    monkeypatch.setenv("RADAR_ANALYTICS_MODE", "synthetic")
+    execute()
+
+
+if __name__ == "__main__":
+    os.environ["RADAR_ANALYTICS_MODE"] = "synthetic"
+    execute()

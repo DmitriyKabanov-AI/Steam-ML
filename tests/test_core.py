@@ -1,0 +1,286 @@
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from utils.analytics import core
+from utils.analytics.models import backtest, costs, demo_train, quality, score, train
+from utils.analytics.pipeline import build
+from utils.analytics.source import generate, history, labels, load, prepare, settings, verify_history, work
+from utils.matrix import FEATURES
+
+
+@pytest.fixture(scope="module")
+def dataset(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("RADAR_ANALYTICS_MODE", "synthetic")
+        mp.setenv("RADAR_CHECK_DIR", str(tmp_path_factory.mktemp("lab")))
+        generate(work() / "raw", settings())
+        prepare()
+        yield load()
+
+
+def test_binary():
+    a = core.binary([0, 1, 1, 0], [0.1, 0.4, 0.8, 0.85])
+    assert a["confusion_matrix"] == [[1, 1], [1, 1]]
+    assert a["f1"] == a["f2"] == a["recall"] == a["precision"] == 0.5
+    assert a["brier"] == pytest.approx((0.01 + 0.36 + 0.04 + 0.85**2) / 4)
+    assert core.binary([0, 0], [0, 0])["roc_auc"] is None
+    assert core.calibration([0, 1], [0.0, 1.0])["ece"] == 0
+    assert core.binary([0, 1], [0.0, 1.0])["pr_auc"] == 1
+
+
+@pytest.mark.parametrize("args", [([], []), ([1], [0.5, 0.4]), ([1], [1.2]), ([2], [0.2]), ([1], [np.nan])])
+def test_bad_vectors(args):
+    with pytest.raises(ValueError):
+        core.binary(*args)
+
+
+def test_regression():
+    r = core.regression([0, 0.5, 1], [0, 0.25, 0.5])
+    assert r["mae"] == 0.25 and r["mape"] == 50 and r["wape"] == 50 and r["bias"] == -0.25
+    assert r["mape_excluded"] == 1
+    assert core.regression([0, 0], [0, 0])["wape"] is None
+    assert core.regression([0, 0], [0, 0])["r2"] is None
+    assert core.regression([0, 0], [0, 0])["smape"] == 0
+
+
+def test_rank():
+    r = core.ranking([[9, 4, 8]], [{4, 8}], 2)
+    assert r["precision_at_k"] == r["recall_at_k"] == r["mrr"] == 0.5
+    assert r["map_at_k"] == 0.25
+    assert r["ndcg_at_k"] == pytest.approx(1 / np.log2(3) / (1 + 1 / np.log2(3)))
+    for ids, rel in [([1, 1], {1}), ([2], set())]:
+        with pytest.raises(ValueError):
+            core.ranking([ids], [rel], 1)
+    with pytest.raises(ValueError):
+        core.ranking([], [], 0)
+
+
+def test_policy(monkeypatch):
+    y = [0, 0, 1, 1]
+    p = [0.12, 0.51, 0.45, 0.87]
+    assert core.policy(y, p, None)["threshold"] == 0.5
+    assert core.policy(y, p, (1, 4))["threshold"] == 0.45
+    assert core.policy(y, p, (4, 1))["threshold"] == 0.87
+    assert core.policy(y, p, (1, 4))["validation_cost"] == 1
+    for bad in [(-1, 1), (0, 0), (1, np.inf)]:
+        with pytest.raises(ValueError):
+            core.policy(y, p, bad)
+    monkeypatch.setenv("RADAR_ANALYTICS_MODE", "project")
+    monkeypatch.delenv("RADAR_COST_FN", raising=False)
+    monkeypatch.delenv("RADAR_COST_FP", raising=False)
+    assert costs() is None
+    monkeypatch.setenv("RADAR_COST_FN", "5")
+    with pytest.raises(ValueError):
+        costs()
+
+
+def test_windows(dataset):
+    df, cat = dataset
+    c = settings()
+    tr, va, te = core.split(df, c["train_end"], c["valid_end"])
+    assert tr.label_available.max() < va.release_date.min()
+    assert va.label_available.max() < te.release_date.min()
+    assert not set(FEATURES) & {
+        "hit",
+        "rating",
+        "n_positive",
+        "n_reviews",
+        "owners",
+        "peak_ccu",
+        "label_available",
+    }
+    assert verify_history(df) > 0
+    with pytest.raises(ValueError):
+        core.split(df, c["valid_end"], c["train_end"])
+    with pytest.raises(ValueError):
+        core.split(pd.concat([df, df.head(1)]), c["train_end"], c["valid_end"])
+    with pytest.raises(ValueError):
+        core.split(df, "1995", "1997")
+    assert all(row["psi"] >= 0 for row in quality(tr, te))
+    assert core.psi(tr.price, tr.price) == 0
+    assert core.psi(pd.Series(["A", None]), pd.Series(["B", "B"])) > 0
+
+
+def test_no_future_info(dataset):
+    df, _ = dataset
+    old = df.iloc[:110].copy()
+    old["developers"] = "studio"
+    old["publishers"] = "publisher"
+    old.loc[1, "release_date"] = old.loc[0, "release_date"]
+    old.loc[2, "release_date"] = old.loc[0, "label_available"]
+    old = old.sort_values("release_date").reset_index(drop=True)
+    ref = history(old)
+    assert ref.developers_past.iloc[1] == 0
+    check = ref.loc[ref.release_date == old.label_available.iloc[0]]
+    assert check.developers_hit_rate.isna().all()
+    changed = old.copy()
+    changed.loc[60:, ["hit", "rating"]] = 0
+    pd.testing.assert_frame_equal(history(changed).iloc[:60], ref.iloc[:60])
+
+
+def test_etl(dataset):
+    _, cat = dataset
+    c = settings()
+    g = cat.head(2)
+    r = pd.DataFrame(
+        {
+            "review_id": [1, 1, 2, 3],
+            "app_id": [1] * 4,
+            "positive": [1, 1, 0, 0],
+            "created": g.release_date.iloc[0] + pd.to_timedelta([0, 0, 90, -1], unit="D"),
+        }
+    )
+    out, stats = labels(g, r, {**c, "complete_review_coverage": False})
+    assert stats["label_window_duplicate_rows"] == 1 and out.n_reviews.iloc[0] == 1
+    assert pd.isna(out.hit.iloc[1])
+    r.loc[1, "positive"] = 0
+    with pytest.raises(ValueError):
+        labels(g, r, c)
+
+
+def test_determinism(dataset):
+    df, cat = dataset
+    c = settings()
+    tr, va, te = core.split(df, c["train_end"], c["valid_end"])
+    for task in ("hit", "rating"):
+        m = train(tr, va, task)
+        out, p = score(task, m, tr, va, te)
+        _, again = score(task, train(tr, va, task), tr, va, te, False)
+        np.testing.assert_allclose(p, again, rtol=0, atol=1e-10)
+        if task == "hit":
+            changed = te.copy()
+            changed["hit"] = 1 - te.hit
+            second, _ = score(task, m, tr, va, changed, False)
+            assert all(out[k]["threshold"] == second[k]["threshold"] for k in out)
+    result = backtest(df, cat, c)
+    assert len(result["folds"]) == 3
+    for f in result["folds"]:
+        assert f["train_label_max"] < f["train_end"] < f["test_start"]
+        assert f["validation_label_max"] < f["test_start"] < f["test_end_exclusive"] <= c["valid_end"]
+    assert result["summary"]["hit_calibrated"]["pr_auc"]["n"] == 3
+    assert core.aggregate([{"x": 1}, {"x": 3}])["x"]["std"] == pytest.approx(np.sqrt(2))
+
+
+def test_api(dataset):
+    from fastapi.testclient import TestClient
+
+    from scripts.api import app
+
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/ready").status_code == 503
+        assert client.get("/api/v1/metrics").status_code == 404
+        for task in ["genre", "hit", "rating"]:
+            demo_train(task)
+        run = build()
+        for route in [
+            "ready",
+            "metrics",
+            "api/v1/health",
+            "api/v1/ready",
+            "api/v1/runs",
+            "api/v1/features",
+            "api/v1/dq",
+            "api/v1/drift",
+            "api/v1/models",
+            "api/v1/backtest",
+            "api/v1/metrics",
+            "api/v1/forecast",
+            "openapi.json",
+        ]:
+            assert client.get("/" + route).status_code == 200, route
+        assert client.get("/api/v1/metrics/" + run["run_id"]).json()["models"] == run["models"]
+        assert client.get("/api/v1/metrics/invalid").status_code == 404
+        assert client.get("/api/v1/forecast?limit=500").json()["error"]["code"] == "invalid_parameters"
+        assert len(client.get("/api/v1/forecast?limit=2&offset=2").json()["items"]) == 2
+        assert client.get("/api/v1/models?task=rating").json().keys() == {"rating_baseline", "rating_model"}
+        assert "model_ready" in client.get("/health").json()
+        assert client.get("/dashboard/metrics").status_code in (200, 404)
+        assert client.post("/predict", json={}).status_code == 422
+
+
+def test_published_contract(dataset, monkeypatch, tmp_path):
+    """Use a local projection as an encoder double, never publish or load external weights."""
+    import shutil
+    import sys
+    from types import SimpleNamespace
+
+    import joblib
+
+    from utils.analytics import api, models, pipeline, source
+
+    df, cat = dataset
+    c = settings()
+    tr, va, te = core.split(df, c["train_end"], c["valid_end"])
+    dense, _ = models.text_models(cat, c["train_end"], c["valid_end"])
+    local = joblib.load(work() / "genre.joblib")
+    bundle = {
+        "config": c,
+        "genre_labels": local["genre_labels"],
+        "genre_model": local["genre_lsa"],
+        **train(tr, va, "hit"),
+        **train(tr, va, "rating"),
+    }
+    source_dir = work()
+    art, report = tmp_path / "art", tmp_path / "report"
+    for filename in ("profile.json", "review_dedup.json"):
+        report.mkdir(exist_ok=True)
+        shutil.copyfile(source_dir / filename, report / filename)
+    source.put(report / "metrics.json", {"test": True})
+    source.put(
+        report / "review_policy.json",
+        dict(
+            train_end=c["train_end"],
+            valid_end=c["valid_end"],
+            cutoff=c["review_snapshot"],
+            complete_coverage=True,
+        ),
+    )
+    source.put(art / "encoder/modules.json", [])
+    joblib.dump(bundle, art / "bundle.joblib")
+
+    class EncoderDouble:
+        def __init__(self, path, device, local_files_only):
+            assert local_files_only and device == "cpu" and str(path) == str(art / "encoder")
+
+        def encode(self, texts, normalize_embeddings):
+            assert normalize_embeddings
+            return models.normalize(local["svd"].transform(local["tfidf"].transform(texts)))
+
+    monkeypatch.setitem(
+        sys.modules, "sentence_transformers", SimpleNamespace(SentenceTransformer=EncoderDouble)
+    )
+    for module in (pipeline, models):
+        monkeypatch.setattr(module, "ART", art)
+    monkeypatch.setattr(source, "REPORT", report)
+    monkeypatch.setattr(source, "CORE", source_dir / "processed")
+    monkeypatch.setenv("RADAR_ANALYTICS_MODE", "project")
+    for key in ("RADAR_QRELS", "RADAR_COST_FP", "RADAR_COST_FN"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(pipeline, "backtest", lambda *args: {"folds": [], "summary": {}})
+    result = pipeline.build()
+    assert "retrieval_embeddings" not in result["models"]
+    assert result["models"]["genre_embeddings"]["micro_f1"] == pytest.approx(dense["genre_lsa"]["micro_f1"])
+    assert result["models"]["hit_calibrated"]["threshold"] == 0.5
+    assert "cost" not in result["models"]["hit_calibrated"]
+    assert api.snapshot()["run_id"] == result["run_id"]
+    qrels = tmp_path / "qrels.json"
+    monkeypatch.setenv("RADAR_QRELS", str(qrels))
+    source.put(
+        qrels, [dict(query_app_id=int(te.iloc[0].app_id), relevant_app_ids=[int(tr.iloc[0].app_id)])]
+    )
+    reranked, info = models.text_models(cat, c["train_end"], c["valid_end"], bundle=bundle)
+    assert info["query_count"] == 1 and "retrieval_embeddings" in reranked
+    source.put(
+        qrels, [dict(query_app_id=int(tr.iloc[0].app_id), relevant_app_ids=[int(tr.iloc[0].app_id)])]
+    )
+    with pytest.raises(ValueError, match="Qrels outside"):
+        models.text_models(cat, c["train_end"], c["valid_end"], bundle=bundle)
+    source.put(report / "metrics.json", {"test": False, "updated": True})
+    with pytest.raises(api.AnalyticsError) as err:
+        api.snapshot()
+    assert err.value.status == 409
+    assert api.snapshot(result["run_id"])["run_id"] == result["run_id"]

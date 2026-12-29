@@ -1,0 +1,2 @@
+RADAR_ANALYTICS_MODE=synthetic python tests/check_browser.py
+Chromium 131.0.6778.0 32 views, 33 chart labels, CSV, PNG, status, filters, pagination OK

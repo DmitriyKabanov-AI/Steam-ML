@@ -1,0 +1,18 @@
+python -m pytest -q -s tests/test_notebooks.py
+EXECUTE 00_download_data.ipynb
+EXECUTE 01_data_profile_eda.ipynb
+EXECUTE 02_spark_features_clickhouse.ipynb
+EXECUTE 03_genre_classification.ipynb
+EXECUTE 04_hit_classification.ipynb
+EXECUTE 05_rating_regression.ipynb
+EXECUTE 06_evaluation_publish.ipynb
+EXECUTE 07_cleanup_datasets.ipynb
+EXECUTE 01_data_quality.ipynb
+EXECUTE 02_features_drift.ipynb
+EXECUTE 03_models_compare.ipynb
+EXECUTE 04_backtest.ipynb
+EXECUTE 05_calibration_threshold_cost.ipynb
+EXECUTE 06_forecast_business_impact.ipynb
+{"engine": "papermill", "source": "synthetic", "run_id": "4e25241805ab4594a4baa8e4e58afe7d", "dataset_version": "6c31ec83dece83b7694b24a10798db7cdc5736a6421e19abb1da62a3d22db86e", "unique_charts": 39, "numeric_comparisons": 2462, "max_abs_error": 0, "tolerance": 1e-06}
+.
+1 passed in 78.22s (0:01:18)

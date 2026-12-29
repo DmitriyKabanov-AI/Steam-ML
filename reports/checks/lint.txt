@@ -1,0 +1,7 @@
+python -m ruff check --config ruff.analytics.toml utils/analytics tests/test_core.py tests/test_notebooks.py tests/compare_charts.py tests/check_browser.py tests/spark_parity.py tests/local_papermill.py tests/reproduce.py
+All checks passed!
+python -m black --check --config pyproject.analytics.toml utils/analytics tests/test_core.py tests/test_notebooks.py tests/compare_charts.py tests/check_browser.py tests/spark_parity.py tests/local_papermill.py tests/reproduce.py
+All done! ✨ 🍰 ✨
+15 files would be left unchanged.
+python -m mypy --config-file pyproject.analytics.toml utils/analytics
+Success: no issues found in 8 source files

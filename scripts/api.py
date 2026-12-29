@@ -180,3 +180,7 @@ def dashboard_shap(task: str):
     if not path.is_file():
         raise HTTPException(404, 'SHAP report not available')
     return FileResponse(path, media_type='image/png')
+
+# Isolated read-only analytics for the six report sections.
+from utils.analytics.api import attach as attach_analytics
+attach_analytics(app)

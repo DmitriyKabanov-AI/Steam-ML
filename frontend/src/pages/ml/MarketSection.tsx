@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react';
-import Chart from '../../components/Chart';
+import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import Chart from './analysis/Plot';
 import { Icon, Rank } from '../../components/ui';
 import { LoadState, genreLabel, useLoad } from '../Analytics';
 import type { MarketData } from '../Analytics';
@@ -33,11 +34,18 @@ export default function MarketSection() {
   const t = useChartTokens();
   const load = useLoad<MarketData>('/dashboard/market');
   const d = load.data;
-  const [year, setYear] = useState('all');
-  const [genre, setGenre] = useState('all');
-
+  const [params, setParams] = useSearchParams();
+  const update = (patch: Record<string,string>) => {
+    const next = new URLSearchParams(params);
+    for (const [k,v] of Object.entries(patch)) {
+      if (v === 'all') next.delete(k); else next.set(k,v);
+    }
+    setParams(next, {replace:true});
+  };
   const years = useMemo(() => [...new Set((d?.annual ?? []).map(r => r.year))].sort((a, b) => b - a), [d]);
   const genres = useMemo(() => [...new Set((d?.genres ?? []).map(r => r.genre))].sort((a, b) => genreLabel(a).localeCompare(genreLabel(b), 'ru')), [d]);
+  const year = years.some(y=>String(y)===params.get('year')) ? params.get('year')! : 'all';
+  const genre = genres.find(g=>g===params.get('genre')) ?? 'all';
   const annual = useMemo(() => genre === 'all' ? (d?.annual ?? []) : (d?.genres ?? []).filter(r => r.genre === genre).sort((a, b) => a.year - b.year), [d, genre]);
   const selected = annual.filter(r => year === 'all' || String(r.year) === year);
   const byYear = useMemo(() => [...selected].filter(r => Number.isFinite(r.releases)).sort((a, b) => a.year - b.year), [selected]);
@@ -61,18 +69,18 @@ export default function MarketSection() {
         <>
           <section className="ml-panel ml-filters" aria-label="Фильтры рынка">
             <label>Год релиза
-              <select value={year} onChange={e => setYear(e.target.value)}>
+              <select value={year} onChange={e => update({year:e.target.value})}>
                 <option value="all">Все годы</option>
                 {years.map(y => <option key={y} value={y}>{y}</option>)}
               </select>
             </label>
             <label>Жанр (график релизов)
-              <select value={genre} onChange={e => setGenre(e.target.value)}>
+              <select value={genre} onChange={e => update({genre:e.target.value})}>
                 <option value="all">Все жанры</option>
                 {genres.map(g => <option key={g} value={g}>{genreLabel(g)}</option>)}
               </select>
             </label>
-            <button type="button" className="ghost" disabled={year === 'all' && genre === 'all'} onClick={() => { setYear('all'); setGenre('all'); }}><Icon name="reset" size={16} />Сбросить фильтры</button>
+            <button type="button" className="ghost" disabled={year === 'all' && genre === 'all'} onClick={() => { update({year:'all',genre:'all'}); }}><Icon name="reset" size={16} />Сбросить фильтры</button>
           </section>
 
           <SummaryCards label="Итоги по рынку" items={[

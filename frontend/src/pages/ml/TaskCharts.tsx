@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import Chart from '../../components/Chart';
+import Chart from './analysis/Plot';
 import { Segmented } from '../../components/ui';
 import { genreLabel } from '../Analytics';
 import { horizontalOption, hitScoresOption, regressionOption, thresholdOption } from './chartOptions';

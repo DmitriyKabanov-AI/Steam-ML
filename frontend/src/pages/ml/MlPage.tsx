@@ -3,6 +3,7 @@ import './mlNavigation.css';
 import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../../components/ui';
 import { LoadState, useLoad } from '../Analytics';
+import Analysis from './analysis/Analysis';
 import DataSection from './DataSection';
 import MarketSection from './MarketSection';
 import TaskTabs from './TaskTabs';
@@ -46,6 +47,11 @@ export default function MlPage() {
   useEffect(() => {
     if (active !== 'data') lastAnalyticsTab.current = active;
   }, [active]);
+  const navigate = (id: TabId) => {
+    const next = new URLSearchParams(params);
+    next.set('tab',id);
+    setParams(next);
+  };
   const data = report.data;
   const metrics = useMemo(() => data?.metrics ?? {}, [data]);
   const busy = !data && !report.error;
@@ -82,14 +88,15 @@ export default function MlPage() {
       </header>
 
       <TaskTabs scope="sections" active={section} onChange={id => {
-        if (id !== section) setParams({ tab: id === 'data' ? 'data' : lastAnalyticsTab.current });
+        if (id !== section) navigate(id === 'data' ? 'data' : lastAnalyticsTab.current);
       }} />
 
       <div role="tabpanel" id="ml-panel" aria-labelledby={`ml-tab-${section}`} tabIndex={-1} className="ml-panel-wrap">
-        {section === 'market' && (
+        {active !== 'data' && (
           <>
-            <TaskTabs scope="analytics" active={active} statuses={statuses} onChange={id => setParams({ tab: id })} />
+            <TaskTabs scope="analytics" active={active} statuses={statuses} onChange={navigate} />
             <div role="tabpanel" id="ml-analytics-panel" aria-labelledby={`ml-analytics-tab-${active}`} tabIndex={-1} className="ml-panel-wrap">
+              <Analysis task={active} refresh={data}>
               {task && (
                 <>
                   <LoadState error={report.error} loading={busy} reload={report.reload} />
@@ -98,6 +105,7 @@ export default function MlPage() {
                 </>
               )}
               {active === 'market' && <MarketSection />}
+              </Analysis>
             </div>
           </>
         )}

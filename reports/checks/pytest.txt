@@ -1,0 +1,15 @@
+python -m pytest -q tests/test_core.py --cov=utils.analytics.core --cov=utils.analytics.models --cov=utils.analytics.source --cov=utils.analytics.pipeline --cov-report=term-missing --cov-fail-under=80
+...............                                                          [100%]
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.12.16-final-0 _______________
+
+Name                          Stmts   Miss  Cover   Missing
+-----------------------------------------------------------
+utils/analytics/core.py         120      4    97%   31, 49, 102, 170
+utils/analytics/models.py       216     12    94%   36, 53, 145, 168, 171, 179, 244, 250, 284-287
+utils/analytics/pipeline.py      91     12    87%   85, 157-169, 173
+utils/analytics/source.py       174     11    94%   22, 194, 268, 290, 294, 296, 298, 303, 305, 307, 353
+-----------------------------------------------------------
+TOTAL                           601     39    94%
+Required test coverage of 80% reached. Total coverage: 93.51%
+15 passed in 22.24s

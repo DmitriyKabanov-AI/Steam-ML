@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { EChartsOption, SeriesOption } from 'echarts';
-import Chart from '../../components/Chart';
+import Chart from './analysis/Plot';
 import { Icon } from '../../components/ui';
 import { useChartTokens } from './chartTokens';
 import type { ChartTokens } from './chartTokens';

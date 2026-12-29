@@ -1,0 +1,1 @@
+{"step": "07", "source": "synthetic", "charts": [{"id": "storage", "sha256": "136fefee2ac950119f65f316c8690dc82aa4583477440fe944811010007bd693", "series": [{"name": "На диске", "points": [["raw", 2.72605037689209], ["processed", 0.29421138763427734], ["analytics", 0.5019645690917969]]}]}]}

@@ -1,0 +1,34 @@
+{
+  "light": {
+    "series-1": "#e0531f",
+    "series-2": "#3550c4",
+    "series-3": "#7a4cc4",
+    "series-4": "#b26f12",
+    "accent": "#c8410f",
+    "ink": "#16181d",
+    "muted": "#5a5f6b",
+    "surface": "#ffffff",
+    "surface-2": "#f7f5f0",
+    "line": "#e4e0d7",
+    "up": "#12795b",
+    "down": "#c0313f",
+    "font": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Text\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "radius": "14px"
+  },
+  "dark": {
+    "series-1": "#ff7a4d",
+    "series-2": "#8fa2ff",
+    "series-3": "#c39bff",
+    "series-4": "#f0b45a",
+    "accent": "#ff6b3d",
+    "ink": "#eceae4",
+    "muted": "#9ca1ac",
+    "surface": "#171a20",
+    "surface-2": "#1c1f26",
+    "line": "#2a2e37",
+    "up": "#4fd1a0",
+    "down": "#ff8592",
+    "font": "\"Segoe UI Variable Text\", \"Segoe UI\", system-ui, -apple-system, \"SF Pro Text\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "radius": "14px"
+  }
+}
