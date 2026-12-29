@@ -8,7 +8,16 @@ from utils.streaming import BUCKETS, GIB, MIB, MANIFEST, STREAM, atomic_json, ga
 from utils.history import spark_history
 
 
+from utils import telemetry
+
 def main(profile_only=False, skip_profile=False):
+    if profile_only:
+        with telemetry.measure('profile','Проверка контрольных точек','storage'):
+            return _main(profile_only, skip_profile)
+    with telemetry.measure('features','Дедупликация, метки и временные признаки','spark'):
+        return _main(profile_only, skip_profile)
+
+def _main(profile_only=False, skip_profile=False):
     if not MANIFEST.exists(): raise RuntimeError('Complete the streaming scan in notebook 00 first.')
     m=json.loads(MANIFEST.read_text()); report=json.loads((REPORT/'profile.json').read_text())
     if not m['complete']: raise RuntimeError('Incomplete stream')
@@ -78,6 +87,8 @@ def main(profile_only=False, skip_profile=False):
         hist=spark_history(g2).filter(F.col('hit').isNotNull())
         guard(256*MIB); hist.write.mode('overwrite').parquet(str(CORE/'features'))
         summary=s.read.parquet(str(CORE/'features')).agg(F.count('*').alias('labeled_games'),F.sum('n_reviews').alias('label_reviews'),F.avg('hit').alias('hit_share'),F.sum(F.col('rating').isNotNull().cast('int')).alias('rating_labels')).first().asDict()
+        telemetry.rows(summary['labeled_games'],'игр с метками')
+        telemetry.data_counts(report.get('games',{}).get('rows'),summary['labeled_games'],'Строки исходного каталога → игры с метками; после фильтров зрелости и покрытия')
         report['label_summary']={**summary,'catalog_games':n_games,'unknown_label_games':n_games-summary['labeled_games'],'review_snapshot':cutoff.isoformat(),'complete_review_coverage':c['complete_review_coverage'],'horizon_days':c['horizon_days'],'mode':c['mode']}
         atomic_json(REPORT/'profile.json',report)
         print(f'Label summary: {report["label_summary"]}',flush=True)

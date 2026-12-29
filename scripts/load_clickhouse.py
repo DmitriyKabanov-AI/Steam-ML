@@ -4,6 +4,9 @@ from utils.common import ROOT,CORE,client
 from utils.streaming import guard, MIB
 
 
+from utils import telemetry
+
+@telemetry.measured('load','Загрузка игр в ClickHouse','storage')
 def main():
     guard(256*MIB); ch=client()
     try:
@@ -21,6 +24,7 @@ def main():
             if rows: ch.insert(stage,rows,column_names=cols); n+=len(rows)
         if not n: raise ValueError('Cannot publish empty core.games')
         ch.command(f'EXCHANGE TABLES {table} AND {stage}'); ch.command(f'DROP TABLE {stage}')
+        telemetry.rows(n,'игр')
         print(f'Published {n:,} game-level rows. Raw reviews are not copied.',flush=True)
     finally: ch.close()
 if __name__=='__main__': main()

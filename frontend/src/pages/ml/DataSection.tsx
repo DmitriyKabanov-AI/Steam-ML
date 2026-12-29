@@ -6,6 +6,7 @@ import type { OverviewData } from '../Analytics';
 import { horizontalOption } from './chartOptions';
 import { useChartTokens } from './chartTokens';
 import { fmt, fmtInt, fmtPct, isNum } from './format';
+import SparkPanel from './SparkPanel';
 import { asRec } from './logic';
 import SummaryCards from './SummaryCards';
 import type { Metrics } from './types';
@@ -30,12 +31,8 @@ export default function DataSection({ metrics }: { metrics: Metrics }) {
   const load = useLoad<OverviewData>('/dashboard/overview');
   const d = load.data;
   const spark = asRec(metrics.spark);
-  const stages = useMemo<[string, number][]>(() => Object.entries(asRec(spark.stage_seconds)).filter((e): e is [string, number] => isNum(e[1]) && e[1] >= 0).sort((a, b) => b[1] - a[1]), [spark]);
-  const stageOpt = useMemo(() => horizontalOption(stages, t.s2, t, { tipName: 'Секунды', digits: 1 }), [stages, t]);
   const sizes = useMemo<[string, number][]>(() => (isNum(d?.core_games) && isNum(d?.indexed_games) ? [['Игры с метками', d.core_games], ['Игры в индексе', d.indexed_games]] : []), [d]);
   const sizeOpt = useMemo(() => horizontalOption(sizes, t.s1, t, { tipName: 'Игры', digits: 0 }), [sizes, t]);
-  const config: [string, unknown][] = [['Версия Spark', spark.version], ['Master', spark.master], ['Ядра', spark.cores], ['Память driver', spark.driver_memory], ['Память executor', spark.executor_memory], ['Parallelism', spark.parallelism], ['Shuffle partitions', spark.shuffle_partitions], ['Строк до очистки', spark.rows_before], ['Строк после очистки', spark.rows_after], ['Время этапов, с', spark.total_seconds]];
-  const actual = config.filter(([, v]) => isNum(v) || (typeof v === 'string' && v.trim()));
   const hitShare = isNum(d?.core_games) && d.core_games > 0 && isNum(d?.hits) ? d.hits / d.core_games : undefined;
   const coverage = d?.label_summary?.complete_review_coverage;
 
@@ -74,25 +71,6 @@ export default function DataSection({ metrics }: { metrics: Metrics }) {
             </section>
           </div>
 
-          <section className="ml-panel" aria-labelledby="ml-d-spark">
-            <div className="ml-block-head">
-              <h2 id="ml-d-spark">Spark: как это считалось</h2>
-              <p>Конфигурация проекта: PySpark 3.5.5, Parquet и временные признаки. Параметры конкретного запуска берутся только из отчёта.</p>
-            </div>
-            {actual.length > 0 && (
-              <dl className="ml-facts cols">
-                {actual.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{isNum(v) ? fmt(v, Number.isInteger(v) ? 0 : 2) : String(v)}</dd></div>)}
-              </dl>
-            )}
-            {stages.length > 0 && (
-              <>
-                <Chart exportable label="Время этапов Spark" height={Math.max(220, stages.length * 34 + 50)} option={stageOpt} />
-                <p className="sr-only">{stages.map(([k, v]) => `${k}: ${fmt(v, 1)} с`).join('; ')}.</p>
-              </>
-            )}
-            {!actual.length && !stages.length && <p className="ml-note">В отчёте нет данных о ресурсах Spark и длительности этапов. Они появятся здесь, когда будет опубликован раздел metrics.spark.</p>}
-          </section>
-
           <div className="ml-grid-2">
             <section className="ml-panel" aria-labelledby="ml-d-path">
               <div className="ml-block-head"><h2 id="ml-d-path">Путь данных</h2><p>Схема процесса, а не статус запущенного DAG. Прогресс и ошибки смотрите в Airflow. Новые данные не заменяют текущую модель автоматически.</p></div>
@@ -110,6 +88,7 @@ export default function DataSection({ metrics }: { metrics: Metrics }) {
           </div>
         </>
       )}
+      <SparkPanel spark={spark} />
     </div>
   );
 }

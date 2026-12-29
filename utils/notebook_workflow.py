@@ -15,9 +15,11 @@ from getpass import getpass
 from pathlib import Path
 
 from utils.common import ART, CORE, RAW, REPORT, ROOT, client
+from utils import telemetry
 
 STATE = ROOT / 'spark-state' / 'notebook-run.json'
 LOCK = STATE.with_suffix('.lock')
+TELEMETRY = ROOT / 'spark-state' / 'compute-telemetry.json'
 STAGES = ('ingest', 'profile', 'transform', 'load', 'genres', 'hit', 'rating', 'evaluate', 'publish', 'cleanup')
 
 
@@ -275,6 +277,9 @@ def run(stage):
         state['last_error'] = None
         _write(state)
         env = _env(state)
+        run_id = hashlib.sha256(state['created'].encode()).hexdigest()[:12]
+        telemetry.reset(TELEMETRY, run_id, STAGES[index:])
+        env.update(RADAR_TELEMETRY_FILE=str(TELEMETRY), RADAR_TELEMETRY_RUN=run_id, RADAR_TELEMETRY_GROUP=stage)
         if stage == 'ingest':
             if not env.get('KAGGLE_USERNAME'):
                 env['KAGGLE_USERNAME'] = input('Kaggle username: ').strip()
@@ -300,6 +305,8 @@ def run(stage):
             state['last_error'] = {'stage': stage, 'type': type(exc).__name__, 'at': _now()}
             _write(state)
             raise
+        if stage == 'publish':
+            telemetry.publish(REPORT/'metrics.json', TELEMETRY, run_id, STAGES[:-1])
         if stage == 'transform':
             state['config_sha256'] = _config_hash()
         state['completed'].append(stage)

@@ -1,0 +1,122 @@
+import { useMemo, useState } from 'react';
+import { Icon } from '../../components/ui';
+import { fmt, fmtInt, isNum } from './format';
+import { asRec } from './logic';
+import { downloadStageWorkbook } from './sparkExport';
+import type { Rec } from './types';
+
+const KINDS = {spark:'Spark',ml:'ML',storage:'Хранилище',source:'Источники',other:'Без категории'} as const;
+type Kind = keyof typeof KINDS;
+type Stage = Rec & {id:string;name:string;kind:Kind;seconds:number;order:number};
+const n = (v:unknown) => isNum(v) ? v : undefined;
+const txt = (v:unknown) => typeof v==='string' && v.trim()?v:'—';
+const numberText = (v:unknown) => isNum(v)?fmt(v,Number.isInteger(v)?0:2):txt(v);
+const percent = (v:unknown) => isNum(v)?`${fmt(v,1)}%`:'—';
+const gib = (v:unknown) => isNum(v)?`${fmt(v,2)} ГиБ`:'—';
+function duration(v:unknown) {
+  if(!isNum(v)||v<0)return '—';
+  if(v<1)return `${fmtInt(v*1000)} мс`;
+  if(v<10)return `${fmt(v,1)} с`;
+  const sec=Math.round(v);
+  return sec<60?`${sec} с`:`${Math.floor(sec/60)} мин ${sec%60} с`;
+}
+function getStages(spark:Rec): Stage[] {
+  const detailed=(Array.isArray(spark.stages)?spark.stages:[]).flatMap((raw,i)=>{
+    const r=asRec(raw);
+    if(!isNum(r.seconds)||r.seconds<0||typeof r.name!=='string') return [];
+    const kind=typeof r.kind==='string'&&Object.hasOwn(KINDS,r.kind)?r.kind as Kind:'other';
+    return [{...r,id:`${String(r.id??i)}-${i}`,name:r.name,kind,seconds:r.seconds,order:i+1}];
+  });
+  return detailed.length?detailed:Object.entries(asRec(spark.stage_seconds)).flatMap(([name,seconds],i)=>isNum(seconds)&&seconds>=0?[{id:`legacy-${i}`,name,kind:'other' as const,seconds,order:i+1}]:[]);
+}
+const share = (v:number,total:number)=>total>0?v/total*100:0;
+const shareText=(v:number,total:number)=>total>0?(v>0&&share(v,total)<.1?'<0,1%':percent(share(v,total))):'—';
+function Metric({label,value,title}:{label:string;value:string;title?:string}) {
+  return <div title={title}><dt>{label}</dt><dd>{value}</dd></div>;
+}
+export default function SparkPanel({spark}:{spark:Rec}){
+  const [query,setQuery]=useState(''),[sort,setSort]=useState<'time'|'order'>('time'),[kind,setKind]=useState<Kind|'all'>('all');
+  const stages=useMemo(()=>getStages(spark),[spark]);
+  const total=stages.reduce((s,r)=>s+r.seconds,0),max=Math.max(0,...stages.map(r=>r.seconds));
+  const groups=(Object.keys(KINDS) as Kind[]).map(k=>({kind:k,count:stages.filter(r=>r.kind===k).length,seconds:stages.filter(r=>r.kind===k).reduce((s,r)=>s+r.seconds,0)})).filter(r=>r.count);
+  const visible=stages.filter(r=>(kind==='all'||r.kind===kind)&&r.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))).sort((a,b)=>sort==='time'?b.seconds-a.seconds||a.order-b.order:a.order-b.order);
+  const missing=Array.isArray(spark.missing_groups)?spark.missing_groups.length:0;
+  const sessions=Array.isArray(spark.spark_sessions)?spark.spark_sessions.map(asRec):[];
+  const cores=typeof spark.master==='string'?(/^local\[(\d+)\]$/.exec(spark.master)?.[1]??null):null;
+  const selectionShare=isNum(spark.rows_before)&&spark.rows_before>0&&isNum(spark.rows_after)&&spark.rows_after>=0&&spark.rows_after<=spark.rows_before&&typeof spark.row_scope==='string'?100*spark.rows_after/spark.rows_before:undefined;
+  const scope=typeof spark.row_scope==='string'?spark.row_scope:undefined;
+  const exportRows=()=>downloadStageWorkbook([
+    ['№','Этап','Тип','Время, с','Доля, %','Строк','Единица строк','CPU сред., %','CPU пик, %','RAM пик, ГиБ','RAM конец, ГиБ','RAM лимит, ГиБ','Диск + пик, ГиБ','Свободно в конце, ГиБ','CPU доступно','Расчёт'],
+    ...visible.map(r=>[r.order,r.name,KINDS[r.kind],r.seconds,total>0?share(r.seconds,total):undefined,n(r.rows),typeof r.row_unit==='string'?r.row_unit:undefined,n(r.cpu_avg_pct),n(r.cpu_peak_pct),n(r.ram_peak_gib),n(r.ram_end_gib),n(r.ram_limit_gib),n(r.disk_peak_delta_gib),n(r.disk_end_free_gib),n(r.cpu_available),txt(spark.run_id)])
+  ]);
+  const hasConfig=['version','master','cores','driver_memory','executor_memory','parallelism','shuffle_partitions','rows_before','rows_after'].some(k=>spark[k]!=null);
+  return <section className="ml-panel slr-spark" id="spark" aria-labelledby="ml-d-spark">
+    <div className="slr-spark-head">
+      <div className="slr-spark-heading"><Icon name="spark" size={21}/><h2 id="ml-d-spark">Spark · Как это считалось</h2>{typeof spark.master==='string'&&<span className="ml-chip">{spark.master.startsWith('local')?'local':spark.master}</span>}{typeof spark.version==='string'&&<span className="ml-chip">Spark {spark.version}</span>}</div>
+      {typeof spark.run_id==='string'&&<small>Расчёт <code>{spark.run_id}</code></small>}
+    </div>
+    {!stages.length&&!hasConfig?<div className="notice">Для опубликованной модели телеметрия не записана. После следующего успешного расчёта и публикации здесь появятся реальные показатели времени и ресурсов.</div>:<>
+      {missing>0&&<div className="notice compact">Частичная телеметрия: для {missing} этапов пайплайна отсутствуют замеры. Сумма учитывает только записанные этапы.</div>}
+      <dl className="slr-spark-stats">
+        <Metric label="Строк исходного каталога" value={fmtInt(spark.rows_before)} title={scope}/>
+        <Metric label="Строк после отбора" value={fmtInt(spark.rows_after)} title={scope}/>
+        <Metric label="Потоки Spark" value={cores??numberText(spark.cores)}/>
+        <Metric label="Память драйвера" value={numberText(spark.driver_memory)}/>
+        <Metric label="Parallelism" value={numberText(spark.parallelism)}/>
+        <Metric label="Shuffle partitions" value={numberText(spark.shuffle_partitions)}/>
+        <Metric label="Сумма этапов" value={duration(stages.length?total:spark.total_seconds)}/>
+        <Metric label="Доля отбора" value={percent(selectionShare)} title={scope}/>
+        <Metric label="Режим ML" value={txt(spark.ml_mode)}/>
+        <Metric label="CPU · пик" value={percent(spark.cpu_peak_pct)}/>
+        <Metric label="RAM · пик" value={gib(spark.ram_peak_gib)}/>
+        <Metric label="RAM · лимит" value={gib(spark.ram_limit_gib)}/>
+        <Metric label="Диск · минимум свободно" value={gib(spark.disk_min_free_gib)}/>
+        <Metric label="RAM · конец последнего этапа" value={gib(spark.ram_end_gib)}/>
+        <Metric label="Диск · свободно в конце" value={gib(spark.disk_end_free_gib)}/>
+        <Metric label="CPU · доступно (макс.)" value={numberText(spark.cpu_available)}/>
+        <Metric label="Spark-сессий записано" value={sessions.length?fmtInt(sessions.length):'—'}/>
+        <Metric label="Этапов с замерами" value={fmtInt(stages.length)}/>
+        <Metric label="Память executor" value={numberText(spark.executor_memory)}/>
+        <Metric label="Интервал замеров" value={isNum(spark.sample_interval_seconds)?duration(spark.sample_interval_seconds):'—'}/>
+      </dl>
+      {scope&&<p className="ml-note">{scope}. Это не доля валидных строк отзывов.</p>}
+      {stages.length>0&&<>
+        <div className="slr-spark-toolbar">
+          <h3>Время по этапам <span className="ml-chip" aria-live="polite">{visible.length}/{stages.length}</span> <small>Σ {duration(total)}</small></h3>
+          <div className="slr-spark-controls">
+            <label className="slr-spark-search"><Icon name="search" size={16}/><input aria-label="Фильтр этапов по названию" type="search" placeholder="Фильтр этапов" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+            <div className="slr-spark-segment" role="group" aria-label="Порядок стадий"><button type="button" className="sm" aria-pressed={sort==='time'} onClick={()=>setSort('time')}>По времени</button><button type="button" className="sm" aria-pressed={sort==='order'} onClick={()=>setSort('order')}>По порядку</button></div>
+            <button type="button" className="sm" disabled={!visible.length} onClick={exportRows} title="Скачать отфильтрованные этапы в Excel"><Icon name="download" size={16}/>Excel</button>
+          </div>
+        </div>
+        <div className="slr-spark-breakdown">
+          <div className="slr-spark-kinds" role="group" aria-label="Тип этапа">
+            <button type="button" className="sm" aria-pressed={kind==='all'} onClick={()=>setKind('all')}>Все <b>{stages.length}</b></button>
+            {groups.map(g=><button type="button" className="sm" key={g.kind} aria-pressed={kind===g.kind} onClick={()=>setKind(g.kind)} title={`${duration(g.seconds)} · ${shareText(g.seconds,total)}`}><i className="slr-spark-dot" data-kind={g.kind}/>{KINDS[g.kind]} <b>{g.count}</b><small>{shareText(g.seconds,total)}</small></button>)}
+          </div>
+          {total>0&&<div className="slr-spark-breakdown-bar" role="img" aria-label={groups.map(g=>`${KINDS[g.kind]}: ${shareText(g.seconds,total)}`).join('; ')}>{groups.filter(g=>g.seconds>0).map(g=><span key={g.kind} data-kind={g.kind} data-dim={kind!=='all'&&kind!==g.kind} style={{flexGrow:g.seconds}} title={`${KINDS[g.kind]} · ${duration(g.seconds)} · ${shareText(g.seconds,total)}`}/>)}</div>}
+        </div>
+        <div className="slr-spark-scroll" tabIndex={0} role="region" aria-label="Ресурсы и время по этапам">
+          <table className="slr-spark-table"><thead><tr>{['Этап','Доля','Время','Строк','CPU сред. / пик','RAM пик','RAM конец','Диск + пик','Свободно в конце'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
+          <tbody>{visible.map(r=><tr key={r.id}>
+            <th scope="row"><div className="slr-spark-stage"><span className="mono muted">{String(r.order).padStart(2,'0')}</span><i className="slr-spark-dot" data-kind={r.kind} title={KINDS[r.kind]}/><span>{r.name}<small>{KINDS[r.kind]}</small></span></div></th>
+            <td><div className="slr-spark-track" aria-hidden="true"><i data-kind={r.kind} style={{width:`${max?100*r.seconds/max:0}%`}}/></div></td>
+            <td title={`${fmt(r.seconds,3)} с`}><b>{duration(r.seconds)}</b><small>{shareText(r.seconds,total)}</small></td>
+            <td title={txt(r.row_unit)}>{fmtInt(r.rows)}{typeof r.row_unit==='string'&&<small>{r.row_unit}</small>}</td>
+            <td className={isNum(r.cpu_peak_pct)&&r.cpu_peak_pct>=90?'slr-spark-hot':''}>{percent(r.cpu_avg_pct)} / {percent(r.cpu_peak_pct)}</td>
+            <td className={isNum(r.ram_peak_gib)&&isNum(r.ram_limit_gib)&&r.ram_peak_gib>=.9*r.ram_limit_gib?'slr-spark-hot':''} title={`Лимит: ${gib(r.ram_limit_gib)}`}>{gib(r.ram_peak_gib)}</td>
+            <td>{gib(r.ram_end_gib)}</td><td>{gib(r.disk_peak_delta_gib)}</td><td>{gib(r.disk_end_free_gib)}</td>
+          </tr>)}</tbody></table>
+          {!visible.length&&<p className="slr-spark-empty">Нет этапов по выбранным фильтрам.</p>}
+        </div>
+        <p className="ml-note">Полоса — относительно самого долгого этапа; процент — доля суммы записанных этапов. CPU — доля доступных контейнеру ядер, RAM — cgroup (включая page cache), диск — свободное место файловой системы проекта. Пики по замерам раз в секунду и на границах этапов; для коротких этапов CPU может отсутствовать. Сканирование источников включает загрузку и ожидание источника, но не паузы между задачами. ClickHouse работает в отдельном контейнере; его CPU/RAM не входят в эти замеры.</p>
+      </>}
+      {!stages.length&&<p className="ml-note">Длительности и ресурсы этапов в этом отчёте не записаны.</p>}
+      {typeof spark.master==='string'&&<div className="slr-spark-meta"><span>Master <code>{spark.master}</code></span>{typeof spark.app_id==='string'&&<span>Последний записанный App ID <code>{spark.app_id}</code></span>}{sessions.length>1&&<span>Конфигурация последней Spark-сессии</span>}</div>}
+    </>}
+    <div className="slr-spark-footer"><small>Spark работает в локальном режиме проекта; отдельного Spark Master нет.</small><div className="slr-spark-links">
+      <a href="/docs" target="_blank" rel="noreferrer">Документация API <Icon name="external" size={14}/></a>
+      {window.location.port==='18476'&&<><a href={`${window.location.protocol}//${window.location.hostname}:18477/`} target="_blank" rel="noreferrer">Airflow <Icon name="external" size={14}/></a><a href={`${window.location.protocol}//${window.location.hostname}:18478/lab`} target="_blank" rel="noreferrer">JupyterLab <Icon name="external" size={14}/></a></>}
+    </div></div>
+  </section>;
+}

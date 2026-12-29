@@ -1,2 +1,8 @@
 from utils.search import build
-if __name__=='__main__': build()
+from utils import telemetry
+
+@telemetry.measured('index','Векторный индекс и публикация','storage')
+def main():
+    build()
+
+if __name__=='__main__': main()

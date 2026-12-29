@@ -139,7 +139,7 @@ printf '%s\n' 'React frontend published successfully.'
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: README.md
-### SIZE: 17890 B   MODIFIED: 2026-12-18 10:30:17
+### SIZE: 17895 B   MODIFIED: 2026-12-18 23:05:22
 ════════════════════════════════════════════════════════════════════════
 
 # Steam Launch Radar — React-фронтенд
@@ -176,7 +176,7 @@ printf '%s\n' 'React frontend published successfully.'
 
 ### Контракт будущих экспериментов (не требует новых endpoint)
 
-Текущие ключи `hit_baseline`, `hit_uncalibrated`, `hit_calibrated`, `rating_baseline`, `rating_model`, `genre_tfidf`, `genre_embeddings`, `splits`, `hit_distribution` сохраняются. Дополнительные модели можно публиковать в том же объекте `metrics` с ключами из реестра `src/pages/Ml.tsx` либо с префиксом `hit_`, `rating_`, `genre_`, `retrieval_`, `clustering_` и соответствующими числовыми метриками. Например, `hit_logreg`, `rating_ridge`, `retrieval_hybrid`. Сравнивать следует эксперименты на одинаковом test; для поиска — при одинаковом K.
+Текущие ключи `hit_baseline`, `hit_uncalibrated`, `hit_calibrated`, `rating_baseline`, `rating_model`, `genre_tfidf`, `genre_embeddings`, `splits`, `hit_distribution` сохраняются. Дополнительные модели можно публиковать в том же объекте `metrics` с ключами из реестра `src/pages/ml/tasks.ts` либо с префиксом `hit_`, `rating_`, `genre_`, `retrieval_`, `clustering_` и соответствующими числовыми метриками. Например, `hit_logreg`, `rating_ridge`, `retrieval_hybrid`. Сравнивать следует эксперименты на одинаковом test; для поиска — при одинаковом K.
 
 Дополнительные поля модели (необязательные): `splits` с числом объектов `train`, `calibration`, `validation`, `test` (не дублирующие выборки); `train_seconds`; `per_genre_f1` как словарь жанр → F1; `roc_curve` как пары [FPR, TPR]; `pr_curve` как пары [Recall, Precision]; `calibration_curve` как пары [предсказанная вероятность, фактическая доля]; `actual_vs_predicted` как пары [факт, прогноз]; `confusion_matrix` как 2×2 числа (факт по строкам, прогноз по столбцам, классы 0,1); `feature_importance` как словарь признак → число. Графики строятся только по действительно переданным числам. Текущий отчёт может не содержать эти поля.
 
@@ -518,7 +518,7 @@ createRoot(document.getElementById('root')!).render(<HashRouter><Layout /></Hash
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\styles.css
-### SIZE: 51810 B   MODIFIED: 2026-12-18 10:51:41
+### SIZE: 57358 B   MODIFIED: 2026-12-18 23:05:22
 ════════════════════════════════════════════════════════════════════════
 
 /* Steam Launch Radar — interface system.
@@ -986,105 +986,6 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
 .score-placeholder small { text-align: center }
 .score-placeholder .skeleton { max-width: 260px }
 
-/* ---------- Research laboratory ---------- */
-.lab { display: grid; gap: 18px; min-width: 0 }
-.lab-body { display: grid; gap: 18px; min-width: 0; animation: route-in .3s var(--ease-out) both }
-.lab .lab-body .page-head h1 { font-size: 22px }
-.lab-tabs { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 4px; padding: 4px; border-radius: 16px; background: var(--surface-3); border: 1px solid var(--line) }
-:root[data-theme=dark] .lab-tabs { background: var(--bg) }
-.tab-indicator { background: var(--surface); border-radius: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 4px 14px -6px rgba(0, 0, 0, .18) }
-:root[data-theme=dark] .tab-indicator { background: var(--surface-3); box-shadow: 0 1px 0 rgba(255, 255, 255, .05) inset }
-.lab-tab { position: relative; z-index: 1; justify-content: flex-start; text-align: left; min-height: 58px; padding: 8px 12px; gap: 10px; background: transparent; border: 0; border-radius: 12px; color: var(--muted); white-space: normal }
-.lab-tab:hover { background: color-mix(in srgb, var(--surface) 45%, transparent); transform: none; box-shadow: none; color: var(--ink) }
-.lab-tab[aria-current=page] { color: var(--ink); background: transparent }
-.lab-tab .icon { transition: color .2s, transform .3s var(--ease-out) }
-.lab-tab[aria-current=page] .icon { color: var(--accent) }
-.lab-tab:hover .icon { transform: scale(1.08) }
-.lab-tab > span { display: grid; gap: 2px; min-width: 0 }
-.lab-tab b { font-size: 13px; line-height: 1.3; color: inherit }
-.lab-tab small { font-size: 11px; font-weight: 400; line-height: 1.3 }
-
-.lab-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 270px); gap: 24px; padding: 22px 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface) }
-.lab-hero-main { display: grid; gap: 8px; min-width: 0; align-content: start }
-.lab-hero-tags { display: flex; gap: 8px; flex-wrap: wrap }
-.lab-hero h2 { font-size: 24px; letter-spacing: -.02em; overflow-wrap: anywhere }
-.lab-hero-main > p { max-width: 75ch; font-size: 13px }
-.lab-hero-score { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin: 4px 0 2px }
-.lab-hero-score > strong { font-size: 44px; letter-spacing: -.03em; color: var(--ink); line-height: 1.1; font-variant-numeric: tabular-nums; animation: fade-in .4s var(--ease-out) both }
-.lab-hero-score > span { font-size: 13px; color: var(--muted); font-weight: 600 }
-.lab-best { color: var(--up) !important; background: color-mix(in srgb, var(--up) 11%, var(--surface)); border-radius: 99px; padding: 3px 10px; font-size: 12px !important }
-.status-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line) }
-.status-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
-.status-badge.ok { color: var(--up) }
-.status-badge.pending { color: var(--warn) }
-.lab-hero-side { display: grid; align-content: center; gap: 8px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2) }
-.lab-hero-side > span { font-size: 12px; color: var(--muted) }
-.lab-hero-side > strong { font-size: 26px; font-variant-numeric: tabular-nums; letter-spacing: -.02em }
-.lab-hero-side > small { font-size: 12px }
-.hero-rank { display: grid; gap: 2px; padding-bottom: 10px; margin-bottom: 4px; border-bottom: 1px solid var(--line) }
-.hero-rank .rank b { font-size: 44px; letter-spacing: -.03em }
-.hero-rank .rank small { font-size: 16px }
-.hero-rank > small { font-size: 12px }
-.lab-progress, .split-track { display: flex; height: 8px; border-radius: 9px; overflow: hidden; background: var(--surface-3) }
-.lab-progress i { background: var(--accent); border-radius: 9px; transition: width .6s var(--ease-out); animation: grow .8s var(--ease-out) both; transform-origin: left }
-.split-track { animation: reveal .9s var(--ease-out) both }
-.split-track span { height: 100%; transition: width .5s var(--ease-out) }
-@keyframes reveal { from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0 0 0 0) } }
-.split-track span + span { box-shadow: -2px 0 0 var(--surface) }
-@keyframes grow { from { transform: scaleX(0) } to { transform: none } }
-.lab-panel .panel-heading { flex-wrap: wrap }
-.lab-number { font-variant-numeric: tabular-nums; color: var(--ink); font-size: 22px; font-weight: 750; white-space: nowrap; letter-spacing: -.02em }
-.split-legend { display: flex; flex-wrap: wrap; gap: 8px }
-.split-legend > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; font-size: 12px; background: var(--surface-2) }
-.split-legend i { width: 8px; height: 8px; border-radius: 3px; flex: none }
-.split-legend b { font-variant-numeric: tabular-nums }
-
-.lab-models { display: flex; flex-wrap: wrap; gap: 8px }
-.lab-model-choice { display: grid; gap: 2px; justify-items: start; text-align: left; min-width: 0; min-height: 0; padding: 9px 14px; max-width: 100%; font-size: 13px; border-radius: 12px; white-space: normal }
-.lab-model-choice b { display: inline-flex; align-items: center; gap: 6px; overflow-wrap: anywhere }
-.lab-model-choice small { font-size: 11px; font-weight: 400 }
-.lab-model-choice[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); box-shadow: inset 0 0 0 1px var(--accent) }
-.lab-model-choice[aria-pressed=true] small { color: var(--accent) }
-.best-dot { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--up); background: color-mix(in srgb, var(--up) 12%, transparent); padding: 1px 6px; border-radius: 99px }
-
-.lab-metric-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px }
-.lab-metric { display: grid; gap: 4px; align-content: start; min-width: 0; padding: 14px 16px; transition: border-color .2s, transform .25s var(--ease-out); animation: card-in .36s var(--ease-out) both }
-.lab-metric:nth-child(2) { animation-delay: 30ms } .lab-metric:nth-child(3) { animation-delay: 60ms } .lab-metric:nth-child(4) { animation-delay: 90ms } .lab-metric:nth-child(n+5) { animation-delay: 120ms }
-.lab-metric:hover { border-color: var(--line-strong); transform: translateY(-2px) }
-.lab-metric > span { font-size: 11px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .04em }
-.lab-metric > strong { font-size: 24px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; overflow-wrap: anywhere }
-.lab-metric > small { font-size: 12px; line-height: 1.45 }
-.lab-select { display: grid; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 600; min-width: 150px }
-.lab-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; width: fit-content }
-.lab-table-wrap { max-height: none }
-.lab-table { font-size: 13px; width: 100%; min-width: 520px }
-.lab-table td { text-align: right; font-variant-numeric: tabular-nums }
-.lab-table td.rank-cell { text-align: left }
-.lab-table thead th { text-align: right; white-space: nowrap }
-.lab-table thead th:first-child, .lab-table thead th:nth-child(2) { text-align: left }
-.lab-table thead th button { border: 0; background: transparent; font-size: 11px; padding: 0 4px; min-height: 26px; white-space: nowrap; color: inherit; text-transform: uppercase; letter-spacing: .04em }
-.lab-table thead th button:hover { color: var(--accent); background: transparent; transform: none; box-shadow: none }
-.lab-table thead th[aria-sort=ascending], .lab-table thead th[aria-sort=descending] { color: var(--accent) }
-.lab-table tbody th { background: transparent; width: 210px; min-width: 150px; padding: 6px 8px; font-weight: 400; text-transform: none; letter-spacing: 0; position: static }
-.lab-table tbody tr { position: relative; background: var(--surface) }
-.lab-table tbody tr.selected > * { background: color-mix(in srgb, var(--accent) 7%, var(--surface)) }
-.lab-table td.sorted { font-weight: 650 }
-.lab-model-button { display: block; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; width: 100%; text-align: left; min-width: 0; min-height: 0; white-space: normal }
-.lab-model-button:hover { background: var(--surface-2); transform: none; box-shadow: none }
-.lab-model-button[aria-pressed=true] { background: transparent; border: 0; color: inherit }
-.lab-model-face { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere }
-.lab-model-face b { font-size: 13px; color: var(--ink) }
-.lab-model-face small { font-size: 11px; font-weight: 400; color: var(--muted) }
-.lab-model-button[aria-pressed=true] .lab-model-face b { color: var(--accent) }
-.metric-best { font-weight: 750; color: var(--up) }
-.lab-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px }
-.lab-empty { justify-items: center; text-align: center; padding: 32px 24px; gap: 8px }
-.lab-empty .icon { color: var(--warn) }
-.lab-empty p { max-width: 62ch }
-.lab-muted-note { padding: 12px 14px; border: 1px dashed var(--line-strong); font-size: 13px; background: var(--surface-2); border-radius: var(--radius-sm) }
-.lab-chip { display: inline-flex; align-items: center; font-size: 12px; white-space: nowrap; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); padding: 3px 10px; border-radius: 99px; font-weight: 550 }
-.method p { max-width: 85ch }
-.shap-img { width: 100%; border-radius: 10px; background: #fff; border: 1px solid var(--line) }
 .chart-frame { min-width: 0; width: 100% }
 .chart-tools { display: flex; justify-content: flex-end; margin-bottom: 2px }
 .chart-tools button { color: var(--muted) }
@@ -1098,7 +999,6 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
   .topbar { padding: 0 24px }
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .dashboard-grid { grid-template-columns: 1fr }
-  .lab-chart-grid { grid-template-columns: 1fr }
   .home-hero { grid-template-columns: 1fr }
   .home-copy { padding-top: 12px }
 }
@@ -1124,10 +1024,6 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
   .kpi-grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .panel, article { padding: 16px }
   .game-card { padding: 0 }
-  .lab-hero { grid-template-columns: 1fr; gap: 14px; padding: 18px }
-  .lab-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .lab-tab { min-height: 54px; padding: 8px 10px }
-  .lab-hero-score > strong, .hero-rank .rank b { font-size: 36px }
   .flow .action-card { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 16px; column-gap: 12px }
   .flow-icon { display: none }
   .flow h3, .flow p { grid-column: 2 }
@@ -1153,20 +1049,208 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
   .kpi strong { font-size: 21px }
   .filter-panel label { width: 100%; min-width: 0 }
   .home-actions .button { width: 100%; justify-content: center }
-  .lab-tabs { grid-template-columns: 1fr 1fr }
-  .lab-tab small { display: none }
 }
 
 /* Reduced motion: keep colour/opacity feedback, drop travel, loops and growth. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important }
-  .indicator, .game-card, .cover img, .nudge, .nudge-y, .flow-icon, .brand-sweep, .theme-icons .icon, .lab-metric, .choice-arrow .icon { transition-property: opacity, background-color, color, border-color !important }
-  button:hover, .button:hover, .game-card:hover, .lab-metric:hover, .chip:hover { transform: none }
+  .indicator, .game-card, .cover img, .nudge, .nudge-y, .flow-icon, .brand-sweep, .theme-icons .icon, .choice-arrow .icon { transition-property: opacity, background-color, color, border-color !important }
+  button:hover, .button:hover, .game-card:hover, .chip:hover { transform: none }
   .rippling::after { display: none }
-  .split-track { animation: none }
   .empty-gauge { animation: none }
   .spin-once { animation: none }
 }
+
+/* ---------- Model quality report ---------- */
+.ml { display: grid; gap: 20px; min-width: 0 }
+.ml-meta { margin-top: 4px; font-size: 13px; font-variant-numeric: tabular-nums }
+.ml-panel-wrap, .ml-body { display: grid; gap: 20px; min-width: 0; align-content: start }
+.ml-panel-wrap { outline: none }
+.ml-body { animation: route-in .3s var(--ease-out) both }
+
+.ml-tabs { position: relative; display: flex; gap: 2px; padding: 4px; border-radius: 16px; background: var(--surface-3); border: 1px solid var(--line); overflow-x: auto; scrollbar-width: thin; scroll-snap-type: x proximity }
+:root[data-theme=dark] .ml-tabs { background: var(--bg) }
+.ml-tab-thumb { background: var(--surface); border-radius: 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 4px 14px -6px rgba(0, 0, 0, .18) }
+:root[data-theme=dark] .ml-tab-thumb { background: var(--surface-3); box-shadow: 0 1px 0 rgba(255, 255, 255, .05) inset }
+.ml-tab { position: relative; z-index: 1; flex: 0 0 auto; justify-content: flex-start; min-height: 52px; padding: 8px 14px; gap: 10px; background: transparent; border: 0; border-radius: 12px; color: var(--muted); text-align: left; scroll-snap-align: start }
+.ml-tab:hover { background: color-mix(in srgb, var(--surface) 45%, transparent); transform: none; box-shadow: none; color: var(--ink) }
+.ml-tab:focus-visible { outline-offset: -2px }
+.ml-tab[aria-selected=true] { color: var(--ink); background: transparent }
+.ml-tab[aria-selected=true] .icon { color: var(--accent) }
+.ml-tab-text { display: grid; gap: 4px; justify-items: start }
+.ml-tab-text b { font-size: 13px; line-height: 1.2; color: inherit; font-weight: 650 }
+
+.ml-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; line-height: 1.3; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line-strong); color: var(--muted); white-space: nowrap }
+.ml-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
+.ml-badge.published { color: var(--up) }
+.ml-badge.research { color: var(--series-3) }
+.ml-badge.none { color: var(--warn) }
+.ml-chip { display: inline-flex; align-items: center; font-size: 12px; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); padding: 2px 10px; border-radius: 99px }
+.ml-tags { display: flex; flex-wrap: wrap; gap: 8px; align-items: center }
+
+.ml-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 24px; display: grid; gap: 16px; align-content: start; min-width: 0 }
+.ml-block { display: grid; gap: 12px; min-width: 0 }
+.ml-block-head p { margin-top: 4px; font-size: 13px; max-width: 80ch }
+.ml-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px 16px; flex-wrap: wrap }
+.ml-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; min-width: 0; align-items: start }
+.ml-grid-2.tight { gap: 16px 28px }
+.ml-subpanel { min-width: 0 }
+.ml-subpanel h3 { font-size: 14px; margin-bottom: 6px }
+.ml-note { font-size: 13px; color: var(--muted); max-width: 80ch }
+.ml-lead { font-size: 16px; color: var(--ink-2); max-width: 70ch }
+.ml-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); cursor: pointer; width: fit-content; min-height: 32px }
+
+/* Verdict */
+.ml-verdict { grid-template-columns: minmax(0, 1.3fr) minmax(280px, 1fr); gap: 32px; padding: 28px }
+.ml-verdict-main { display: grid; align-content: start; min-width: 0 }
+.ml-verdict h2 { font-size: 28px; letter-spacing: -.02em; line-height: 1.15; margin-top: 12px; overflow-wrap: anywhere }
+.ml-verdict-sub { font-size: 13px; margin-top: 4px }
+.ml-headline { font-size: 20px; line-height: 1.35; font-weight: 600; color: var(--ink); max-width: 40ch; margin-top: 16px; text-wrap: balance }
+.ml-support { font-size: 14px; margin-top: 8px; max-width: 62ch }
+.ml-trust { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 10px }
+.ml-trust li { display: grid; grid-template-columns: 16px minmax(0, 1fr); gap: 10px; font-size: 13px; line-height: 1.5; color: var(--ink-2) }
+.ml-mark { margin-top: 2px }
+.ml-mark.good { color: var(--up) } .ml-mark.warn { color: var(--warn) } .ml-mark.info { color: var(--muted) }
+.ml-verdict-scale { display: grid; align-content: start; gap: 20px; padding: 22px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; min-width: 0 }
+.ml-score { display: grid; gap: 4px }
+.ml-score strong { font-size: 52px; line-height: 1; letter-spacing: -.035em; font-variant-numeric: tabular-nums }
+.ml-score span { font-size: 13px; color: var(--muted) }
+.ml-bars { --name-w: 112px; --val-w: 56px; --gap: 10px; display: grid; gap: 10px }
+.ml-bar-row { display: grid; grid-template-columns: var(--name-w) minmax(0, 1fr) var(--val-w); gap: var(--gap); align-items: center; font-size: 13px }
+.ml-bar-name { line-height: 1.3; overflow-wrap: anywhere }
+.ml-bar-track { height: 12px; background: var(--surface-3); border-radius: 6px; overflow: hidden }
+.ml-bar-track i { display: block; height: 100%; background: var(--accent); border-radius: 6px; transform-origin: left; animation: ml-grow .7s var(--ease-out) both }
+.ml-bar-track i.base { background: var(--muted) }
+.ml-bar-val { text-align: right; font-variant-numeric: tabular-nums }
+.ml-bar-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin: -4px calc(var(--val-w) + var(--gap)) 0 calc(var(--name-w) + var(--gap)) }
+@keyframes ml-grow { from { transform: scaleX(0) } to { transform: none } }
+@keyframes ml-reveal { from { clip-path: inset(0 100% 0 0) } to { clip-path: inset(0 0 0 0) } }
+.ml-gain { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 16px }
+.ml-gain strong { font-size: 26px; letter-spacing: -.02em; font-variant-numeric: tabular-nums }
+.ml-gain.good strong { color: var(--up) } .ml-gain.bad strong { color: var(--down) }
+.ml-gain span { font-size: 13px; color: var(--muted) }
+
+/* Metric cards */
+.ml-kpis { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px }
+.ml-kpi { position: relative; display: grid; gap: 4px; align-content: start; min-width: 0; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); animation: card-in .36s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 40ms) }
+.ml-kpi-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 28px }
+.ml-kpi-name { font-size: 13px; font-weight: 650; color: var(--ink-2) }
+.ml-kpi-value { font-size: 28px; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.ml-kpi-dir { font-size: 12px; color: var(--muted) }
+.ml-delta { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 4px }
+.ml-delta.good { color: var(--up) } .ml-delta.bad { color: var(--down) } .ml-delta.flat { color: var(--muted); font-weight: 500 }
+.ml-tip-btn { min-height: 28px; width: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); box-shadow: none }
+.ml-tip-btn:hover { background: var(--surface-3); color: var(--ink); transform: none; box-shadow: none }
+.ml-tip-body { position: absolute; z-index: 40; left: 0; right: 0; top: 44px; padding: 10px 12px; font-size: 12px; line-height: 1.5; font-weight: 400; color: var(--ink); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--shadow-pop); opacity: 0; visibility: hidden; transform: translateY(-3px); transition: opacity .16s, transform .2s var(--ease-out), visibility .16s }
+.ml-tip:hover .ml-tip-body, .ml-tip:focus-within .ml-tip-body { opacity: 1; visibility: visible; transform: none }
+.ml-tip.is-dismissed:hover .ml-tip-body, .ml-tip.is-dismissed:focus-within .ml-tip-body { opacity: 0; visibility: hidden }
+
+/* Table */
+.ml-scroll { overflow: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius-sm) }
+.ml-table { --rank-w: 64px; width: 100%; min-width: 560px; border-collapse: separate; border-spacing: 0; font-size: 13px }
+.ml-table th, .ml-table td { padding: 10px 14px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums }
+.ml-table tbody tr:last-child > * { border-bottom: 0 }
+.ml-table thead th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); text-transform: none; letter-spacing: 0; font-size: 12px; color: var(--muted); font-weight: 650 }
+.ml-table tbody th { font-weight: 400; text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--ink) }
+.ml-table .c-rank, .ml-table .c-model { text-align: left }
+.ml-table .c-rank { position: sticky; left: 0; z-index: 1; width: var(--rank-w); min-width: var(--rank-w) }
+.ml-table .c-model { position: sticky; left: var(--rank-w); z-index: 1; min-width: 190px; white-space: normal; box-shadow: 1px 0 0 var(--line) }
+.ml-table:not(:has(.c-rank)) .c-model { left: 0; min-width: 120px }
+.ml-table thead .c-rank, .ml-table thead .c-model { z-index: 3 }
+.ml-table tbody > tr > * { background: var(--row, var(--surface)) }
+.ml-table tbody tr:hover { --row: var(--surface-2) }
+.ml-table tbody tr.is-selected, .ml-table tbody tr.is-selected:hover { --row: color-mix(in srgb, var(--accent) 9%, var(--surface)) }
+.ml-table tr.is-baseline > * { border-bottom-style: dashed; border-bottom-color: var(--line-strong) }
+.ml-table tr.is-pending td, .ml-table tr.is-pending .ml-model-btn b { color: var(--muted) }
+.ml-table th.is-sorted { box-shadow: inset 0 -2px 0 var(--accent) }
+.ml-table td.is-sorted { font-weight: 650 }
+.ml-table td.is-best { color: var(--up); font-weight: 750; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px }
+.ml-sort { min-height: 28px; padding: 0 6px; border: 0; background: transparent; font: inherit; font-weight: 650; color: inherit; gap: 4px; border-radius: 6px }
+.ml-sort:hover { background: var(--surface-3); color: var(--ink); transform: none; box-shadow: none }
+.ml-table th.is-sorted .ml-sort { color: var(--accent) }
+.ml-dir { color: var(--muted); font-weight: 500 }
+.ml-model-btn { display: grid; gap: 1px; justify-items: start; width: 100%; min-height: 0; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; white-space: normal }
+.ml-model-btn b { font-size: 13px; color: var(--ink) }
+.ml-model-btn small { font-size: 12px; color: var(--muted); font-weight: 400 }
+.ml-model-btn:hover { background: var(--surface-3); transform: none; box-shadow: none }
+.ml-model-btn[aria-pressed=true] { background: transparent; border: 0; color: inherit }
+.ml-model-btn[aria-pressed=true] b { color: var(--accent) }
+.ml-model-btn.static { cursor: default }
+.ml-details summary { cursor: pointer; font-weight: 650; font-size: 14px; padding: 4px 0 }
+.ml-details[open] summary { margin-bottom: 12px }
+
+/* Split */
+.ml-split-track { display: flex; gap: 3px; height: 14px; border-radius: 8px; overflow: hidden; animation: ml-reveal .8s var(--ease-out) both }
+.ml-split-track span { display: block; height: 100%; border-radius: 3px }
+.ml-split-legend { --cols: 4; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: 12px; margin: 0 }
+.ml-split-legend > div { display: grid; gap: 4px; align-content: start; padding: 12px 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; min-width: 0 }
+.ml-split-legend dt { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650 }
+.ml-split-legend i { width: 10px; height: 10px; border-radius: 3px; flex: none }
+.ml-split-legend dd { margin: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums }
+.ml-split-legend dd b { font-size: 18px }
+.ml-split-period { font-size: 12px !important; color: var(--muted); justify-content: flex-start !important }
+
+/* Reading, facts, steps, empty */
+.ml-reading { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 36px; margin: 0 }
+.ml-reading.single { grid-template-columns: 1fr }
+.ml-reading dt { font-weight: 650; font-size: 14px }
+.ml-reading dd { margin: 4px 0 0; font-size: 13px; line-height: 1.6; color: var(--muted); max-width: 64ch }
+.ml-facts { margin: 0; display: grid }
+.ml-facts.cols { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px }
+.ml-facts > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px }
+.ml-facts dt { color: var(--muted) }
+.ml-facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere }
+.ml-steps { list-style: none; counter-reset: s; margin: 0; padding: 0; display: grid; gap: 16px }
+.ml-steps li { counter-increment: s; display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 2px 14px }
+.ml-steps li::before { content: counter(s); grid-row: span 2; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--line-strong); font-weight: 700; font-size: 13px }
+.ml-steps h3 { font-size: 14px }
+.ml-steps p { font-size: 13px }
+.ml-links { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px }
+.ml-links a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; font-weight: 550 }
+.ml-empty-head { display: flex; gap: 14px; align-items: flex-start }
+.ml-empty-head .icon { color: var(--warn); margin-top: 4px }
+.ml-empty-head h2 { margin-top: 8px; font-size: 22px }
+.ml-catalog { list-style: none; margin: 0; padding: 0 }
+.ml-catalog li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line) }
+.ml-catalog li:last-child { border-bottom: 0 }
+.ml-catalog b { display: block; font-size: 13px }
+.ml-catalog small { font-size: 12px }
+.ml-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; padding: 16px 20px }
+.ml-filters label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; min-width: 200px }
+.ml-shap { width: 100%; border-radius: 10px; background: #fff; border: 1px solid var(--line) }
+
+@media (max-width: 1180px) {
+  .ml-grid-2 { grid-template-columns: 1fr }
+  .ml-verdict { grid-template-columns: 1fr; gap: 22px }
+}
+@media (max-width: 860px) {
+  .ml-panel { padding: 18px 16px }
+  .ml-verdict { padding: 18px 16px }
+  .ml-verdict h2 { font-size: 24px }
+  .ml-headline { font-size: 18px }
+  .ml-score strong { font-size: 44px }
+  .ml-reading, .ml-facts.cols { grid-template-columns: 1fr }
+  .ml-split-legend { --cols: 2 }
+  .ml-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .ml-table { --rank-w: 48px }
+  .ml-table th, .ml-table td { padding: 10px 10px }
+  .ml-table .c-model { min-width: 150px }
+  .ml-tab { min-height: 48px }
+}
+@media (max-width: 420px) {
+  .ml-kpi { padding: 12px 14px }
+  .ml-kpi-value { font-size: 22px }
+  .ml-bars { --name-w: 84px; --val-w: 50px }
+  .ml-filters label { min-width: 100%; }
+}
+.ml-reading dt { color: var(--ink) }
+.ml-reading dd { text-align: left; font-weight: 400 }
+.ml-facts dd { font-weight: 600 }
+.ml-model-btn { grid-template-columns: minmax(0, 1fr); justify-content: stretch }
+.ml-split-legend dt { color: var(--ink) }
+.ml-split-legend dd { font-weight: 400 }
+.ml-split-legend dd b { font-weight: 700 }
+.ml-scroll, .ml-panel, .ml-block { position: relative }
 
 
 ════════════════════════════════════════════════════════════════════════
@@ -1431,91 +1515,10 @@ export function Pipeline(){const o=useLoad<OverviewData>('/dashboard/overview');
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\Ml.tsx
-### SIZE: 35910 B   MODIFIED: 2026-12-18 10:30:18
+### SIZE: 39 B   MODIFIED: 2026-12-18 23:05:22
 ════════════════════════════════════════════════════════════════════════
 
-import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import Chart from '../components/Chart';
-import { useLoad, LoadState, PageHead, num, pct, genreLabel, Market, Pipeline } from './Analytics';
-import type { OverviewData } from './Analytics';
-import { Icon, Indicator, Rank, Segmented, useFlip, useIndicator } from '../components/ui';
-
-type Metrics=Record<string,Record<string,unknown>>;
-type Report={metrics?:Metrics;shap?:Record<string,boolean>};
-type Model={id:string;name:string;family:string;description:string};
-type Task={id:string;name:string;subtitle:string;icon:string;primary:string;keys:string[];models:Model[];method:string};
-const metricInfo:Record<string,{name:string;hint:string;lower?:boolean}>={
-  pr_auc:{name:'PR-AUC / AP',hint:'Средняя точность ранжирования редких хитов.'},roc_auc:{name:'ROC-AUC',hint:'Способность ранжировать положительный класс выше отрицательного.'},f1:{name:'F1',hint:'Гармоническое среднее precision и recall при сохранённом пороге.'},brier:{name:'Brier',hint:'Среднее (p − y)². Ошибка вероятностей.',lower:true},precision:{name:'Precision',hint:'Доля верных положительных прогнозов.'},recall:{name:'Recall',hint:'Доля обнаруженных положительных объектов.'},accuracy:{name:'Accuracy',hint:'Доля правильных прогнозов.'},specificity:{name:'Specificity',hint:'Доля верных отрицательных прогнозов.'},mcc:{name:'MCC',hint:'Корреляция Мэтьюса, от −1 до 1.'},mae:{name:'MAE',hint:'Средняя абсолютная ошибка рейтинга.',lower:true},rmse:{name:'RMSE',hint:'Среднеквадратичная ошибка.',lower:true},r2:{name:'R²',hint:'Доля объяснённой вариативности; может быть отрицательной.'},micro_f1:{name:'Micro-F1',hint:'F1 с объединением всех жанровых меток.'},macro_f1:{name:'Macro-F1',hint:'Среднее F1 с равным весом жанров.'},hamming_loss:{name:'Hamming loss',hint:'Доля ошибочных жанровых меток.',lower:true},subset_accuracy:{name:'Subset accuracy',hint:'Доля объектов с полностью верным набором меток.'},precision_at_k:{name:'Precision@K',hint:'Доля релевантных игр среди первых K результатов.'},recall_at_k:{name:'Recall@K',hint:'Доля найденных релевантных игр среди первых K результатов.'},ndcg_at_k:{name:'NDCG@K',hint:'Качество порядка релевантных результатов.'},mrr:{name:'MRR',hint:'Средний обратный ранг первого релевантного результата.'},silhouette:{name:'Silhouette',hint:'Отделимость кластеров, от −1 до 1.'},davies_bouldin:{name:'Davies–Bouldin',hint:'Отношение разброса кластеров к разделению.',lower:true},calinski_harabasz:{name:'Calinski–Harabasz',hint:'Отношение межкластерного разброса к внутрикластерному.'},train_seconds:{name:'Обучение, с',hint:'Измеренное время обучения.',lower:true}
-};
-const model=(id:string,name:string,family:string,description:string):Model=>({id,name,family,description});
-const tasks:Task[]=[
- {id:'hit',name:'Успешность релиза',subtitle:'Бинарная классификация',icon:'target',primary:'pr_auc',keys:['pr_auc','roc_auc','f1','brier','precision','recall','specificity','mcc','accuracy','train_seconds'],method:'Хит — минимум 500 отзывов и не менее 80% положительных за первые 90 дней. При дисбалансе классов PR-AUC характеризует ранжирование, Brier — качество вероятностей. Сравнение проводится на опубликованном test; порог подбирается вне test.',models:[model('hit_baseline','Baseline','Baseline','Константный прогноз'),model('hit_logreg','Logistic Regression','Линейные','Линейный классификатор'),model('hit_random_forest','Random Forest','Деревья','Ансамбль деревьев'),model('hit_uncalibrated','CatBoost','Бустинг','Без калибровки'),model('hit_calibrated','CatBoost · calibrated','Бустинг','С калибровкой вероятностей'),model('hit_xgboost','XGBoost','Бустинг','Планируемый эксперимент'),model('hit_lightgbm','LightGBM','Бустинг','Планируемый эксперимент')]},
- {id:'rating',name:'Рейтинг игры',subtitle:'Регрессия · Wilson',icon:'line',primary:'mae',keys:['mae','rmse','r2','train_seconds'],method:'Цель — нижняя граница интервала Вилсона на шкале 0–1, не процент положительных отзывов. MAE и RMSE ниже — лучше; R² выше — лучше.',models:[model('rating_baseline','Baseline','Baseline','Средний рейтинг жанра'),model('rating_ridge','Ridge','Линейные','Регуляризованная регрессия'),model('rating_random_forest','Random Forest','Деревья','Ансамбль деревьев'),model('rating_model','CatBoost','Бустинг','Регрессор рейтинга'),model('rating_xgboost','XGBoost','Бустинг','Планируемый эксперимент'),model('rating_lightgbm','LightGBM','Бустинг','Планируемый эксперимент')]},
- {id:'genre',name:'Жанры по описанию',subtitle:'Многометочная NLP',icon:'tags',primary:'micro_f1',keys:['micro_f1','macro_f1','hamming_loss','subset_accuracy','train_seconds'],method:'Одна игра может относиться к нескольким жанрам. Micro-F1 отражает совокупность решений, Macro-F1 даёт равный вес каждому жанру. Сравниваются только результаты одного опубликованного отчёта.',models:[model('genre_tfidf','TF-IDF · OvR','Линейные','Текстовый baseline'),model('genre_embeddings','Sentence Transformers','Эмбеддинги','Классификация по вектору'),model('genre_svm','TF-IDF · Linear SVM','Линейные','Планируемый эксперимент'),model('genre_catboost','CatBoost · embeddings','Бустинг','Планируемый эксперимент'),model('genre_finetuned','Fine-tuned Transformer','Эмбеддинги','Планируемый эксперимент')]},
- {id:'retrieval',name:'Семантический поиск',subtitle:'Ранжирование · NLP',icon:'search',primary:'ndcg_at_k',keys:['ndcg_at_k','precision_at_k','recall_at_k','mrr'],method:'Качество поиска оценивается на отдельной размеченной выборке запросов и релевантных игр при одинаковом K. Наличие работающего индекса не означает наличие измеренных метрик поиска.',models:[model('retrieval_tfidf','TF-IDF · cosine','Baseline','Лексическое сходство'),model('retrieval_embeddings','Sentence Transformers','Эмбеддинги','Текущий подход к поиску; оценка ожидается'),model('retrieval_hybrid','Hybrid retrieval','Гибридные','Планируемое сочетание методов'),model('retrieval_reranker','Cross-encoder','Эмбеддинги','Планируемое переранжирование')]},
- {id:'clustering',name:'Сегменты игр',subtitle:'Кластеризация · research',icon:'cluster',primary:'silhouette',keys:['silhouette','davies_bouldin','calinski_harabasz'],method:'Исследовательское направление: кластеры по векторам описаний. Сравнение допустимо на сопоставимых объектах и признаках; долю шума следует учитывать отдельно. Метрики появятся после публикации экспериментов.',models:[model('clustering_kmeans','K-Means','Кластеры','Планируемый эксперимент'),model('clustering_gmm','Gaussian Mixture','Кластеры','Планируемый эксперимент'),model('clustering_hdbscan','HDBSCAN','Кластеры','Планируемый эксперимент')]}
-];
-const finite=(v:unknown):v is number=>typeof v==='number'&&Number.isFinite(v);
-const obj=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
-const value=(m:Metrics,id:string,k:string)=>{const v=m[id]?.[k];return finite(v)?v:undefined};
-function metricName(k:string){return metricInfo[k]?.name||k}
-function hasMetrics(m:Metrics,task:Task,id:string){return task.keys.some(k=>k!=='train_seconds'&&value(m,id,k)!==undefined)}
-function rank(a:number|undefined,b:number|undefined,k:string){if(a===undefined)return b===undefined?0:1;if(b===undefined)return -1;return metricInfo[k]?.lower?a-b:b-a}
-const Glyph=({name}:{name:string})=><Icon name={name} size={22}/>;
-function MetricCard({k,v}:{k:string;v:unknown}){return <article className="lab-metric"><span>{metricName(k)} {metricInfo[k]?.lower?'↓':'↑'}</span><strong>{num(v,4)}</strong><small>{metricInfo[k]?.hint}</small></article>}
-function Split({split,title}:{split:Record<string,unknown>;title:string}){const parts=[['train','Обучение','var(--series-1)'],['calibration','Калибровка','var(--series-2)'],['validation','Валидация','var(--series-3)'],['test','Тест','var(--series-4)']].filter(([k])=>finite(split[k])&&(split[k] as number)>=0);const total=parts.reduce((s,[k])=>s+(split[k] as number),0);if(!total)return null;return <section className="panel lab-panel"><div className="panel-heading"><div><h2>Разбиение выборки</h2><p>{title}</p></div><b className="lab-number">{num(total)} игр</b></div><div className="split-legend">{parts.map(([k,label,c])=><div key={k}><i style={{background:c}}/><span>{label}</span><b>{num(split[k])}</b><small>{pct((split[k] as number)/total)}</small></div>)}</div><div className="split-track" role="img" aria-label={parts.map(([k,l])=>`${l}: ${num(split[k])}`).join(', ')}>{parts.map(([k,,c])=><span key={k} style={{width:`${(split[k] as number)/total*100}%`,background:c}}/>)}</div>{(split.calibration_start||split.calibration_end)?<p className="section-label">Период калибровки: {String(split.calibration_start??'—')} — {String(split.calibration_end??'—')}</p>:null}</section>}
-function MetricComparison({task,m,models,selected,onSelect}:{task:Task;m:Metrics;models:Model[];selected:string;onSelect:(id:string)=>void}){const [sort,setSort]=useState(task.primary);const [showPlanned,setShowPlanned]=useState(true);const keys=task.keys.filter(k=>k===task.primary||models.some(r=>value(m,r.id,k)!==undefined));const key=keys.includes(sort)?sort:task.primary;const rows=models.filter(r=>showPlanned||hasMetrics(m,task,r.id)).sort((a,b)=>rank(value(m,a.id,key),value(m,b.id,key),key));const measured=rows.filter(r=>value(m,r.id,key)!==undefined);const best=Object.fromEntries(keys.map(k=>[k,rows.map(r=>value(m,r.id,k)).filter(finite).sort((a,b)=>rank(a,b,k))[0]]));const flip=useFlip<HTMLTableSectionElement>(key+'|'+showPlanned);return <section className="panel lab-panel" id="model-comparison"><div className="panel-heading"><div><h2>Сравнение всех моделей · test</h2><p>Нажмите на название, чтобы открыть метрики модели. Лучшие значения по столбцам выделены; отсутствие данных не считается нулём.</p></div><label className="lab-select">Сортировка<select value={key} onChange={e=>setSort(e.target.value)}>{keys.map(k=><option key={k} value={k}>{metricName(k)} {metricInfo[k]?.lower?'↑':'↓'}</option>)}</select></label></div><label className="lab-check"><input type="checkbox" checked={showPlanned} onChange={e=>setShowPlanned(e.target.checked)}/> Показывать модели без опубликованных метрик</label><div className="table-scroll lab-table-wrap"><table className="lab-table"><thead><tr><th scope="col" className="rank-cell">Место</th><th scope="col">Модель</th>{keys.map(k=><th key={k} scope="col" aria-sort={k===key?(metricInfo[k]?.lower?'ascending':'descending'):'none'}><button type="button" title={metricInfo[k]?.hint} onClick={()=>setSort(k)}>{metricName(k)} {k===key?(metricInfo[k]?.lower?'↑':'↓'):''}</button></th>)}</tr></thead><tbody ref={flip}>{rows.map(r=>{const pos=measured.findIndex(x=>x.id===r.id);return <tr key={r.id} data-flip={r.id} className={selected===r.id?'selected':''}><td className="rank-cell">{pos>=0?<Rank n={pos+1} best={pos===0}/>:<span className="rank empty">—</span>}</td><th scope="row"><button type="button" className="lab-model-button" aria-pressed={selected===r.id} onClick={()=>onSelect(r.id)}><span className="lab-model-face"><b>{r.name}</b><small>{hasMetrics(m,task,r.id)?r.family:'Нет отчёта'}</small></span></button></th>{keys.map(k=>{const v=value(m,r.id,k);return <td key={k} className={(v!==undefined&&v===best[k]?'metric-best':'')+(k===key?' sorted':'')} title={v===undefined?'Метрика не опубликована':String(v)}>{num(v,4)}</td>})}</tr>})}</tbody></table>{!rows.length&&<p>Пока нет опубликованных результатов.</p>}</div>{measured.length>0&&<><h3>{metricName(key)} по моделям</h3><Chart exportable label={`${task.name} — ${metricName(key)}`} height={Math.max(230,measured.length*48+65)} option={{grid:{left:10,right:55,top:15,bottom:22,containLabel:true},tooltip:{trigger:'axis',axisPointer:{type:'shadow'}},xAxis:{type:'value'},yAxis:{type:'category',inverse:true,data:measured.map(r=>r.name),axisLabel:{width:145,overflow:'truncate'}},series:[{type:'bar',barMaxWidth:22,name:metricName(key),data:measured.map(r=>({value:value(m,r.id,key)!,itemStyle:{color:r.id===selected?'#ef5a2b':'#8f95a3',borderRadius:4}})),label:{show:true,position:'right',formatter:(p:{value?:unknown})=>num(p.value,4)}}]}}/></>}</section>}
-function Shap({task,available}:{task:string;available:boolean|undefined}){const [broken,setBroken]=useState(false);return available===true&&!broken?<section className="panel lab-panel"><div className="panel-heading"><div><h2>Глобальная важность признаков · SHAP</h2><p>Оригинальный опубликованный график CatBoost. Не причинная связь.</p></div><a className="button ghost" href={`/dashboard/shap/${task}`} target="_blank" rel="noreferrer">PNG<Icon name="external" size={14}/></a></div><img className="shap-img" src={`/dashboard/shap/${task}`} alt="Глобальная важность признаков SHAP" loading="lazy" onError={()=>setBroken(true)}/></section>:null}
-function HitDistribution({m}:{m:Metrics}){const d=obj(m.hit_distribution);const rows=Object.entries(obj(d.threshold_sensitivity)).filter(([,v])=>finite(v)).sort((a,b)=>Number(a[0])-Number(b[0]));if(!rows.length&&!finite(d.train_prevalence))return null;return <section className="panel lab-panel"><div className="panel-heading"><div><h2>Дисбаланс классов и чувствительность цели</h2><p>Доля хитов при различных минимальных количествах отзывов. Это характеристика train, не порог вероятности модели.</p></div>{finite(d.train_prevalence)&&<b className="lab-number">{pct(d.train_prevalence,2)}</b>}</div>{rows.length>0&&<Chart exportable label="Доля хитов при разных порогах отзывов" height={290} option={{grid:{left:12,right:25,top:30,bottom:35,containLabel:true},tooltip:{trigger:'axis',valueFormatter:(v:unknown)=>`${num(v,2)}%`},xAxis:{type:'category',data:rows.map(([k])=>`${k} отзывов`)},yAxis:{type:'value',min:0,axisLabel:{formatter:'{value}%'}},series:[{type:'bar',name:'Доля хитов',barMaxWidth:42,itemStyle:{borderRadius:[5,5,0,0]},data:rows.map(([,v])=>(v as number)*100)}]}}/>}</section>}
-function GenreScores({m,models}:{m:Metrics;models:Model[]}){const available=models.filter(r=>Object.values(obj(m[r.id]?.per_genre_f1)).some(finite));const [sort,setSort]=useState('');const [query,setQuery]=useState('');const key=available.some(r=>r.id===sort)?sort:(available[0]?.id??'');const vals=(id:string,g:string)=>obj(m[id]?.per_genre_f1)[g];const rows=[...new Set(available.flatMap(r=>Object.keys(obj(m[r.id]?.per_genre_f1))))].filter(g=>(genreLabel(g)+' '+g).toLowerCase().includes(query.toLowerCase())).sort((a,b)=>rank(finite(vals(key,a))?vals(key,a) as number:undefined,finite(vals(key,b))?vals(key,b) as number:undefined,'micro_f1')||a.localeCompare(b));if(!available.length)return null;return <section className="panel lab-panel"><div className="panel-heading"><div><h2>F1 по жанрам</h2><p>Полная детализация опубликованных жанровых метрик.</p></div><div className="row"><input aria-label="Поиск жанра" placeholder="Поиск жанра…" value={query} onChange={e=>setQuery(e.target.value)}/><select aria-label="Сортировка жанров" value={key} onChange={e=>setSort(e.target.value)}>{available.map(r=><option key={r.id} value={r.id}>{r.name}</option>)}</select></div></div>{rows.length>0&&<Chart exportable label="F1 по жанрам" height={Math.min(650,Math.max(300,rows.length*36+90))} option={{grid:{left:8,right:30,top:50,bottom:25,containLabel:true},legend:{top:0,type:'scroll'},tooltip:{trigger:'axis',axisPointer:{type:'shadow'}},xAxis:{type:'value',min:0,max:1},yAxis:{type:'category',inverse:true,data:rows.map(genreLabel),axisLabel:{width:135,overflow:'truncate'}},dataZoom:rows.length>15?[{type:'slider',yAxisIndex:0,right:0,width:13,startValue:0,endValue:14}]:[],series:available.map(r=>({name:r.name,type:'bar',barMaxWidth:14,data:rows.map(g=>finite(vals(r.id,g))?vals(r.id,g) as number:null)}))}}/>}<div className="table-scroll"><table><thead><tr><th>Жанр</th>{available.map(r=><th key={r.id}>{r.name}</th>)}</tr></thead><tbody>{rows.map(g=><tr key={g}><td>{genreLabel(g)}</td>{available.map(r=><td key={r.id}>{num(vals(r.id,g),4)}</td>)}</tr>)}</tbody></table>{!rows.length&&<p>Нет совпадений.</p>}</div></section>}
-// Optional diagnostics: consume only actual published point pairs, never approximate a curve from its scalar score.
-function Diagnostics({entry,task}:{entry:Record<string,unknown>;task:Task}){
- const configs=task.id==='hit'?[['roc_curve','ROC-кривая','FPR','TPR'],['pr_curve','Precision–Recall','Recall','Precision'],['calibration_curve','Калибровка','Прогноз','Факт']]:task.id==='rating'?[['actual_vs_predicted','Факт и прогноз','Фактический рейтинг','Прогноз']]:[];
- const plots=configs.map(([key,title,x,y])=>({key,title,x,y,points:(Array.isArray(entry[key])?entry[key] as unknown[]:[]).filter((p):p is [number,number]=>Array.isArray(p)&&p.length===2&&p.every(finite))})).filter(p=>p.points.length>0);
- const cm=entry.confusion_matrix;const matrix=Array.isArray(cm)&&cm.length===2&&cm.every(r=>Array.isArray(r)&&r.length===2&&r.every(v=>finite(v)&&v>=0))?cm as number[][]:undefined;
- const imp=Object.entries(obj(entry.feature_importance)).filter(([,v])=>finite(v)).sort((a,b)=>Math.abs(b[1] as number)-Math.abs(a[1] as number)).slice(0,20);
- return <>{(plots.length>0||matrix&&task.id==='hit'||imp.length>0)&&<div className="lab-chart-grid">{plots.map(p=><section className="panel lab-panel" key={p.key}><h2>{p.title}</h2><p>Опубликованные точки выбранной модели.</p><Chart exportable label={p.title} height={300} option={{grid:{left:12,right:22,top:25,bottom:40,containLabel:true},tooltip:{trigger:'item'},xAxis:{type:'value',name:p.x,nameLocation:'middle',nameGap:28,min:0,max:1},yAxis:{type:'value',name:p.y,min:0,max:1},series:[...(p.key==='actual_vs_predicted'?[{type:'scatter' as const,name:p.title,data:p.points}]:[{type:'line' as const,name:p.title,data:p.points,showSymbol:p.points.length<20}]),...(['roc_curve','calibration_curve','actual_vs_predicted'].includes(p.key)?[{type:'line' as const,name:'Диагональ',data:[[0,0],[1,1]],symbol:'none',lineStyle:{type:'dashed' as const,color:'#8f95a3'}}]:[])]}}/></section>)}{matrix&&task.id==='hit'&&<section className="panel lab-panel"><h2>Матрица ошибок · test</h2><p>Строки — факт, столбцы — прогноз; порядок классов 0, 1.</p><Chart exportable label="Матрица ошибок" height={290} option={{grid:{left:8,right:8,top:10,bottom:25,containLabel:true},tooltip:{position:'top'},xAxis:{type:'category',data:['Нет хита','Хит']},yAxis:{type:'category',inverse:true,data:['Нет хита','Хит']},visualMap:{min:0,max:Math.max(1,...matrix.flat()),show:false,inRange:{color:['#f3e3da','#e0531f']}},series:[{type:'heatmap',data:matrix.flatMap((r,i)=>r.map((v,j)=>[j,i,v])),label:{show:true}}]}}/></section>}{imp.length>0&&<section className="panel lab-panel"><h2>Важность признаков</h2><p>Значения из отчёта выбранной модели; метод зависит от модели.</p><Chart exportable label="Важность признаков" height={Math.max(260,imp.length*26+60)} option={{grid:{left:10,right:20,top:15,bottom:20,containLabel:true},tooltip:{trigger:'axis'},xAxis:{type:'value'},yAxis:{type:'category',inverse:true,data:imp.map(([k])=>k),axisLabel:{width:145,overflow:'truncate'}},series:[{type:'bar',data:imp.map(([,v])=>v as number)}]}}/></section>}</div>}</>;
-}
-function TaskView({task,m,shap}:{task:Task;m:Metrics;shap?:Record<string,boolean>}){
- // A registry supplies planned experiments; additionally discover published models with a task prefix.
- const models=useMemo(()=>[...task.models,...Object.keys(m).filter(id=>id.startsWith(task.id+'_')&&!task.models.some(r=>r.id===id)&&hasMetrics(m,task,id)).map(id=>model(id,id.replace(new RegExp(`^${task.id}_`),'').replaceAll('_',' '),'Другие','Опубликованный эксперимент'))],[m,task]);
- const evaluated=models.filter(r=>hasMetrics(m,task,r.id));
- const ranked=models.filter(r=>value(m,r.id,task.primary)!==undefined).sort((a,b)=>rank(value(m,a.id,task.primary),value(m,b.id,task.primary),task.primary));
- const best=ranked[0]; const bestVal=best?value(m,best.id,task.primary):undefined;
- const [family,setFamily]=useState('Все');const [picked,setPicked]=useState('');
- const selected=models.find(r=>r.id===picked)||best||evaluated[0]||models[0];const selectedPos=ranked.findIndex(r=>r.id===selected.id);
- const families=['Все',...new Set(models.map(r=>r.family))];
- const displayed=family==='Все'?models:models.filter(r=>r.family===family);
- const choose=(id:string)=>{setPicked(id);const next=models.find(r=>r.id===id);if(next&&family!=='Все'&&family!==next.family)setFamily(next.family)};
- const entry=obj(m[selected.id]);const ready=hasMetrics(m,task,selected.id);
- const isBest=(id:string)=>bestVal!==undefined&&value(m,id,task.primary)===bestVal;
- const taskSplit=obj(entry.splits);const split=Object.keys(taskSplit).length?taskSplit:task.id==='hit'||task.id==='rating'?obj(m.splits):{};
- const splitTitle=Object.keys(taskSplit).length?'Разбиение, указанное в отчёте выбранной модели.':'Общее хронологическое разбиение опубликованных прогнозных моделей (hit / rating).';
- return <div className="lab-body" key={task.id}>
-  <section className="lab-hero"><div className="lab-hero-main"><div className="lab-hero-tags"><span className="lab-chip">{task.subtitle}</span><span className={'status-badge '+(ready?'ok':'pending')}>{ready?'Опубликовано':'Без метрик'}</span></div><h2>{selected.name}</h2><p>{selected.description}</p><div className="lab-hero-score"><strong>{num(value(m,selected.id,task.primary),4)}</strong><span>{metricName(task.primary)} {metricInfo[task.primary]?.lower?'↓':'↑'}</span>{isBest(selected.id)&&<span className="lab-best">Лучшее по {metricName(task.primary)} · test</span>}</div><p>{task.method}</p></div><div className="lab-hero-side">{selectedPos>=0&&<div className="hero-rank"><Rank n={selectedPos+1} total={ranked.length} best={selectedPos===0}/><small>место по {metricName(task.primary)}</small></div>}<span>Опубликованные результаты</span><strong>{evaluated.length} / {models.length}</strong><small>Модели с данными / каталог экспериментов</small><div className="lab-progress"><i style={{width:`${evaluated.length/models.length*100}%`}}/></div></div></section>
-  <Split split={split} title={splitTitle}/>
-  <section className="panel lab-panel"><div className="panel-heading"><div><h2>Семейства и модели</h2><p>Будущие эксперименты доступны в каталоге, но не используются в прогнозе.</p></div><button type="button" className="ghost" onClick={()=>document.getElementById('model-comparison')?.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}>Сравнить модели<Icon name="down" size={16} className="nudge-y"/></button></div><Segmented label="Семейства моделей" value={family} onChange={f=>{setFamily(f);if(f!=='Все'&&selected.family!==f){const options=models.filter(r=>r.family===f);setPicked(options.find(r=>hasMetrics(m,task,r.id))?.id||options[0].id)}}} options={families.map(f=>({value:f,label:f}))}/><div className="lab-models" role="group" aria-label="Выбор модели">{displayed.map(r=><button type="button" className="lab-model-choice" key={r.id} aria-pressed={selected.id===r.id} onClick={()=>choose(r.id)}><b>{r.name}{isBest(r.id)&&<span className="best-dot" title="Лучшее по основной метрике">лучшая</span>}</b><small>{hasMetrics(m,task,r.id)?'Есть метрики':'Ожидает отчёт'}</small></button>)}</div></section>
-  {ready?<div className="lab-metric-grid">{task.keys.filter(k=>value(m,selected.id,k)!==undefined).map(k=><MetricCard key={k} k={k} v={value(m,selected.id,k)}/>)}</div>:<section className="panel lab-empty"><Glyph name={task.icon}/><h2>Результаты ещё не опубликованы</h2><p>Для модели нет доступных опубликованных метрик. Графики и значения появятся, когда отчёт будет доступен через API. Отсутствующие данные не считаются нулями.</p></section>}
-  <MetricComparison task={task} m={m} models={models} selected={selected.id} onSelect={choose}/>
-  {ready&&<Diagnostics entry={entry} task={task}/>}
-  {task.id==='hit'&&<HitDistribution m={m}/>}
-  {task.id==='genre'&&<GenreScores m={m} models={models}/>}
-  {task.id==='hit'&&['hit_calibrated','hit_uncalibrated'].includes(selected.id)&&<Shap task="hit" available={shap?.hit}/>}
-  {task.id==='rating'&&selected.id==='rating_model'&&<Shap task="rating" available={shap?.rating}/>}
-  <section className="panel lab-panel method"><h2>Как читать результат</h2><p>{task.method}</p><p>Подсветка в таблице — максимум или минимум опубликованной метрики, а не статистически доказанное превосходство или автоматический выбор модели для production. Новые эксперименты должны использовать сопоставимый test.</p></section>
- </div>
-}
-function DataLab({m}:{m:Metrics}){
- const o=useLoad<OverviewData>('/dashboard/overview');const d=o.data;const s=obj(m.spark);const stages=Object.entries(obj(s.stage_seconds)).filter(([,v])=>finite(v)&&(v as number)>=0).sort((a,b)=>(b[1] as number)-(a[1] as number));
- const stats:[string,unknown,string][]=[['Строки отзывов (скан)',d?.review_rows,'Все исторические источники, возможны пересечения'],['Основной источник',d?.primary_review_rows,'Строки основного архива отзывов'],['Игры в источнике',d?.source_game_rows,'Профиль исторического каталога'],['Игры с метками',d?.core_games,'Опубликованные записи ClickHouse'],['Поисковый индекс',d?.indexed_games,'Опубликованные записи векторов'],['Отзывы в целевых окнах',d?.label_reviews,'По опубликованной выборке']];
- const sparkStats:[string,unknown][]=[['Версия Spark',s.version],['Master',s.master],['Ядра',s.cores],['Память driver',s.driver_memory],['Память executor',s.executor_memory],['Parallelism',s.parallelism],['Shuffle partitions',s.shuffle_partitions],['Строк до очистки',s.rows_before],['Строк после очистки',s.rows_after],['Время этапов, с',s.total_seconds]];
- const actual=sparkStats.filter(([,v])=>finite(v)||typeof v==='string'&&v.trim());
- return <div className="lab-body"><LoadState error={o.error} loading={!d} reload={o.reload}/><section className="panel lab-panel"><div className="panel-heading"><div><h2>Объём и качество опубликованных данных</h2><p>Профилирование источников и витрины ClickHouse. Не текущий прогресс Steam DAG.</p></div><span className="lab-chip">PySpark · ClickHouse</span></div><div className="lab-metric-grid">{stats.map(([k,v,h])=><article className="lab-metric" key={k}><span>{k}</span><strong>{num(v)}</strong><small>{h}</small></article>)}</div><dl className="facts"><div><dt>Срез отзывов</dt><dd>{d?.label_summary?.review_snapshot||'—'}</dd></div><div><dt>Даты отзывов</dt><dd>{d?.review_dates?.min||'—'} — {d?.review_dates?.max||'—'}</dd></div><div><dt>Даты размеченных релизов</dt><dd>{d?.first_release||'—'} — {d?.last_release||'—'}</dd></div><div><dt>Доля хитов (опубликовано)</dt><dd>{pct(d?.core_games&&finite(d.hits)?d.hits/d.core_games:undefined)}</dd></div><div><dt>Средний рейтинг Вилсона</dt><dd>{num(d?.mean_rating,3)}</dd></div><div><dt>Полное покрытие отзывов</dt><dd>{d?.label_summary?.complete_review_coverage===true?'Подтверждено':d?.label_summary?.complete_review_coverage===false?'Не подтверждено':'—'}</dd></div></dl>{finite(d?.core_games)&&finite(d?.indexed_games)&&<Chart exportable label="Размер опубликованных витрин" height={240} option={{grid:{left:8,right:30,top:15,bottom:25,containLabel:true},tooltip:{trigger:'axis'},xAxis:{type:'value',min:0},yAxis:{type:'category',data:['Игры с метками','Игры в индексе']},series:[{type:'bar',data:[d.core_games,d.indexed_games],barMaxWidth:30,label:{show:true,position:'right',formatter:(p:{value?:unknown})=>num(p.value)}}]}}/>}</section>
- <section className="panel lab-panel"><h2>Spark · как это считалось</h2><p>Конфигурация проекта: PySpark 3.5.5, обработка Parquet и временные признаки. Фактические параметры конкретного запуска берутся только из отчёта.</p>{actual.length>0&&<div className="lab-metric-grid">{actual.map(([k,v])=><article className="lab-metric" key={k}><span>{k}</span><strong>{finite(v)?num(v,Number.isInteger(v)?0:2):String(v)}</strong></article>)}</div>}{stages.length>0&&<Chart exportable label="Время этапов Spark" height={Math.max(260,stages.length*36+60)} option={{grid:{left:10,right:25,top:20,bottom:25,containLabel:true},tooltip:{trigger:'axis',valueFormatter:(v:unknown)=>`${num(v,2)} с`},xAxis:{type:'value',name:'с'},yAxis:{type:'category',inverse:true,data:stages.map(([k])=>k),axisLabel:{width:150,overflow:'truncate'}},series:[{type:'bar',data:stages.map(([,v])=>v as number),barMaxWidth:22}]}}/>}{!actual.length&&!stages.length&&<p className="lab-muted-note">В текущем API отсутствует отчёт о ресурсах Spark и длительности этапов. Эти показатели будут показаны при публикации metrics.spark.</p>}</section><Pipeline/></div>
-}
-const tabs=[...tasks.map(t=>({id:t.id,name:t.name,subtitle:t.subtitle,icon:t.icon})),{id:'market',name:'Аналитика рынка',subtitle:'Релизы · жанры · студии',icon:'market'},{id:'data',name:'Данные и Spark',subtitle:'Профилирование · ETL',icon:'data'}];
-export default function Ml(){const r=useLoad<Report>('/dashboard/metrics');const [params,setParams]=useSearchParams();const requested=params.get('tab');const active=tabs.some(t=>t.id===requested)?requested!:'hit';const m=useMemo(()=>r.data?.metrics??{},[r.data]);const task=tasks.find(t=>t.id===active);const tabsInd=useIndicator<HTMLElement>(active,'[aria-current=page]');const download=()=>{if(!r.data?.metrics)return;const url=URL.createObjectURL(new Blob([JSON.stringify(r.data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='Report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};return <div className="lab"><PageHead title="Качество моделей" description="Сравнение моделей, анализ данных, Spark и эксперименты в едином пространстве."><button type="button" className={'ghost'+(!r.data&&!r.error?' is-busy':'')} onClick={r.reload}><Icon name="refresh" size={16} className="spin-on-busy"/>Обновить отчёт</button><button type="button" disabled={!r.data?.metrics} onClick={download}><Icon name="download" size={16}/>Report.json</button></PageHead><nav ref={tabsInd.ref} className="lab-tabs" aria-label="Разделы исследовательской лаборатории"><Indicator box={tabsInd.box} className="tab-indicator"/>{tabs.map(t=><button type="button" key={t.id} className="lab-tab" aria-current={active===t.id?'page':undefined} onClick={()=>setParams({tab:t.id})}><Glyph name={t.icon}/><span><b>{t.name}</b><small>{t.subtitle}</small></span></button>)}</nav>{task&&<><LoadState error={r.error} loading={!r.data} reload={r.reload}/>{r.data&&!r.data.metrics&&<div className="notice">Отчёт не содержит метрик.</div>}{(r.data||r.error)&&<TaskView key={task.id} task={task} m={m} shap={r.data?.shap}/>}</>}{active==='market'&&<div className="lab-body"><Market/></div>}{active==='data'&&<><LoadState error={r.error} loading={!r.data} reload={r.reload}/><DataLab m={m}/></>}</div>}
+export { default } from './ml/MlPage';
 
 
 ════════════════════════════════════════════════════════════════════════
@@ -1614,5 +1617,1893 @@ export default function Search(){
       <small>Фильтры применяются к ответу API: до {mode==='lookup'&&!similar?20:50} игр, а не ко всему каталогу. {mode==='lookup'&&!similar?'Годы и жанры проверяются только при наличии метаданных.':''}</small>{invalidRange&&<div className="notice error">Введите годы от 1900 до 2100: начальный год не должен быть больше конечного.</div>}</section>
     {similar&&<div className="panel-heading"><h2>Похожие на «{similar.name||similar.app_id}»</h2><button type="button" onClick={()=>setSimilar(undefined)}><Icon name="arrow" size={16} className="flip-x"/>Вернуться к запросу</button></div>}{status&&error&&<div className="notice error" role="alert">{status}<button onClick={()=>setVersion(v=>v+1)}><Icon name="refresh" size={16}/>Повторить</button></div>}{status&&!error&&<div className="grid" role="status" aria-label={status}>{Array.from({length:6},(_,i)=><div className="game-card skeleton-card" key={i}><i className="sk-cover"/><Skeleton rows={3}/></div>)}</div>}{enriching&&<div className="notice" role="status">Уточняем годы и жанры для совпавших App ID…</div>}{enrichFailed&&<div className="notice">Не удалось уточнить метаданные поиска по названию. Используются только ранее подтверждённые значения.</div>}{filters&&unknown>0&&<div className="notice compact">У {unknown} из {all.length} результатов нет подтверждённых данных для выбранных фильтров. Они не включены в отфильтрованный список.</div>}
     {!similar&&q.trim().length<3&&!status&&<section className="panel search-empty"><Icon name="search" size={28}/><h2>Поиск по каталогу Steam</h2><p>Опишите механики и сеттинг по-английски или введите название игры. Минимум три символа.</p><div className="try">{['Open world survival game with crafting','Cozy farming RPG with fishing'].map(t=><button type="button" className="chip" key={t} onClick={()=>{setSimilar(undefined);setMode('search');setQ(t)}}>{t}</button>)}</div></section>}{rows&&<div className="panel-heading"><h2>Результаты поиска</h2><span className="muted">Показано {Math.min(limit,filtered.length)} из {filtered.length} · получено {all.length}</span></div>}{rows&&!filtered.length&&!enriching&&!invalidRange&&<section className="panel search-empty"><Icon name="close" size={28}/><h2>Нет подтверждённых совпадений</h2><p>Измените запрос или ослабьте фильтры.</p></section>}<div className="grid">{filtered.slice(0,limit).map((g,i)=><GameCard key={`${similar?.app_id||0}-${g.app_id}`} game={g} position={i+1} index={i} onSimilar={()=>{setSimilar(g);window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}}/>)}</div></>
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\chartOptions.ts
+### SIZE: 5978 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import type { EChartsOption } from 'echarts';
+import type { ChartTokens } from './chartTokens';
+import { fmt, fmtPct, isNum } from './format';
+
+type LabelParam = { value?: unknown };
+const label3 = (p: LabelParam) => fmt(p.value, 3);
+const tipValue = (digits: number) => (v: unknown) => fmt(isNum(v) ? v : Number(v), digits);
+
+const axisName = { fontSize: 12 };
+
+export type ScoreRow = { name: string; baseline: boolean; pr?: number; roc?: number };
+
+/** PR-AUC and ROC-AUC per model; the dashed line is the share of hits, i.e. the PR-AUC of random guessing. */
+export function hitScoresOption(rows: ScoreRow[], prevalence: number | undefined, t: ChartTokens): EChartsOption {
+  const bar = (key: 'pr' | 'roc', name: string, color: string) => ({
+    name, type: 'bar' as const, barMaxWidth: 30, barGap: '12%',
+    data: rows.map(r => ({ value: r[key] ?? null, itemStyle: { color, opacity: r.baseline ? 0.5 : 1, borderRadius: [4, 4, 0, 0] } })),
+    label: { show: true, position: 'top' as const, formatter: label3, fontSize: 11, color: t.ink },
+  });
+  const series: NonNullable<EChartsOption['series']> = [bar('pr', 'PR-AUC', t.s1), bar('roc', 'ROC-AUC', t.s2)];
+  if (isNum(prevalence)) {
+    (series as unknown[]).push({
+      name: `Доля хитов в train, ${fmtPct(prevalence, 1)}`, type: 'line', data: [], symbol: 'none',
+      lineStyle: { type: 'dashed', width: 1.5, color: t.ink }, itemStyle: { color: t.ink },
+      markLine: { silent: true, symbol: 'none', animation: false, label: { show: false }, lineStyle: { type: 'dashed', width: 1.5, color: t.ink }, data: [{ yAxis: prevalence }] },
+    });
+  }
+  return {
+    grid: { left: 8, right: 12, top: 48, bottom: 6, containLabel: true },
+    legend: { top: 0, left: 0, itemWidth: 14, itemHeight: 10, textStyle: { color: t.ink, fontSize: 12 } },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: tipValue(4) },
+    xAxis: { type: 'category', data: rows.map(r => r.name), axisLabel: { interval: 0, width: 92, overflow: 'break', lineHeight: 15, fontSize: 12 }, axisTick: { show: false } },
+    yAxis: { type: 'value', min: 0, max: 1, splitNumber: 5, axisLabel: { formatter: (v: number) => fmt(v, 1) }, splitLine: { lineStyle: { color: t.line } } },
+    series,
+  };
+}
+
+/** Share of hits if the review threshold of the hit definition were different. */
+export function thresholdOption(rows: [string, number][], current: string, t: ChartTokens): EChartsOption {
+  return {
+    grid: { left: 8, right: 12, top: 28, bottom: 6, containLabel: true },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v: unknown) => fmtPct(isNum(v) ? v / 100 : Number(v) / 100, 2) },
+    xAxis: { type: 'category', name: 'Минимум отзывов за 90 дней', nameLocation: 'middle', nameGap: 32, nameTextStyle: axisName, data: rows.map(([k]) => (k === current ? `${k} (принято)` : k)), axisTick: { show: false } },
+    yAxis: { type: 'value', min: 0, axisLabel: { formatter: (v: number) => `${fmt(v, 0)}%` }, splitLine: { lineStyle: { color: t.line } } },
+    series: [{
+      name: 'Доля хитов', type: 'bar', barMaxWidth: 46,
+      data: rows.map(([k, v]) => ({ value: v * 100, itemStyle: { color: k === current ? t.s1 : t.muted, borderRadius: [4, 4, 0, 0] } })),
+      label: { show: true, position: 'top', formatter: (p: LabelParam) => `${fmt(p.value, 1)}%`, fontSize: 12, color: t.ink },
+    }],
+  };
+}
+
+export type RegressionRow = { name: string; baseline: boolean; values: (number | undefined)[] };
+
+/** One group of bars per metric, one bar per model, so each metric reads as model versus baseline. */
+export function regressionOption(metricLabels: string[], rows: RegressionRow[], t: ChartTokens): EChartsOption {
+  const palette = [t.s1, t.s2, t.s3, t.s4];
+  let next = 0;
+  return {
+    grid: { left: 8, right: 12, top: 48, bottom: 6, containLabel: true },
+    legend: { top: 0, left: 0, itemWidth: 14, itemHeight: 10, textStyle: { color: t.ink, fontSize: 12 } },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: tipValue(4) },
+    xAxis: { type: 'category', data: metricLabels, axisTick: { show: false }, axisLabel: { fontSize: 13 } },
+    yAxis: { type: 'value', min: (v: { min: number }) => Math.min(0, v.min), splitLine: { lineStyle: { color: t.line } }, axisLabel: { formatter: (v: number) => fmt(v, 2) } },
+    series: rows.map(r => {
+      const color = r.baseline ? t.muted : palette[next++ % palette.length];
+      return {
+        name: r.baseline ? `${r.name} (точка отсчёта)` : r.name, type: 'bar' as const, barMaxWidth: 40,
+        itemStyle: { color, borderRadius: [4, 4, 0, 0] },
+        data: r.values.map(v => v ?? null),
+        label: { show: true, position: 'top' as const, formatter: label3, fontSize: 11, color: t.ink },
+      };
+    }),
+  };
+}
+
+/** Horizontal bars; used for per-genre F1 and as the generic fallback for other tasks. */
+export function horizontalOption(rows: [string, number][], color: string, t: ChartTokens, opts: { max?: number; digits?: number; tipName: string }): EChartsOption {
+  const digits = opts.digits ?? 3;
+  return {
+    grid: { left: 8, right: 44, top: 8, bottom: 8, containLabel: true },
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: tipValue(4) },
+    xAxis: { type: 'value', min: 0, ...(opts.max !== undefined ? { max: opts.max } : {}), axisLabel: { formatter: (v: number) => fmt(v, 1) }, splitLine: { lineStyle: { color: t.line } } },
+    yAxis: { type: 'category', inverse: true, data: rows.map(([k]) => k), axisTick: { show: false }, axisLabel: { width: 130, overflow: 'truncate', fontSize: 12 } },
+    series: [{
+      name: opts.tipName, type: 'bar', barMaxWidth: 16, itemStyle: { color, borderRadius: [0, 4, 4, 0] },
+      data: rows.map(([, v]) => v),
+      label: { show: true, position: 'right', formatter: (p: LabelParam) => fmt(p.value, digits), fontSize: 11, color: t.ink },
+    }],
+  };
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\chartTokens.ts
+### SIZE: 1329 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useEffect, useState } from 'react';
+
+/** Design tokens as concrete colours: canvas charts cannot read CSS variables. */
+export type ChartTokens = {
+  dark: boolean;
+  s1: string; s2: string; s3: string; s4: string;
+  ink: string; muted: string; line: string; surface: string; accent: string; up: string; down: string;
+};
+
+export function readTokens(): ChartTokens {
+  const root = document.documentElement;
+  const cs = getComputedStyle(root);
+  const g = (name: string, fallback: string) => cs.getPropertyValue(name).trim() || fallback;
+  return {
+    dark: root.dataset.theme === 'dark',
+    s1: g('--series-1', '#e0531f'), s2: g('--series-2', '#3550c4'), s3: g('--series-3', '#7a4cc4'), s4: g('--series-4', '#b26f12'),
+    ink: g('--ink', '#16181d'), muted: g('--muted', '#5a5f6b'), line: g('--line', '#e4e0d7'), surface: g('--surface', '#ffffff'),
+    accent: g('--accent', '#c8410f'), up: g('--up', '#12795b'), down: g('--down', '#c0313f'),
+  };
+}
+
+export function useChartTokens(): ChartTokens {
+  const [tokens, setTokens] = useState(readTokens);
+  useEffect(() => {
+    const observer = new MutationObserver(() => setTokens(readTokens()));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => observer.disconnect();
+  }, []);
+  return tokens;
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\DataSection.tsx
+### SIZE: 9571 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useMemo } from 'react';
+import Chart from '../../components/Chart';
+import { Icon } from '../../components/ui';
+import { LoadState, useLoad } from '../Analytics';
+import type { OverviewData } from '../Analytics';
+import { horizontalOption } from './chartOptions';
+import { useChartTokens } from './chartTokens';
+import { fmt, fmtInt, fmtPct, isNum } from './format';
+import { asRec } from './logic';
+import SummaryCards from './SummaryCards';
+import type { Metrics } from './types';
+
+const STEPS: [string, string][] = [
+  ['Исторические источники', 'Hugging Face и два датасета Kaggle. Потоковое чтение, профилирование и проверка данных.'],
+  ['Сбор Steam API', 'Публичные агрегаты отзывов за первые 90 дней, контрольные точки SQLite. Airflow: раз в два месяца.'],
+  ['Подготовка признаков', 'PySpark и Parquet: дедупликация, временные окна, признаки истории студий и жанров.'],
+  ['Обучение и проверка', 'CatBoost, TF-IDF, Sentence Transformers, временное разбиение, калибровка и SHAP.'],
+  ['Публикация', 'После проверки новой версии: ClickHouse, модели и поисковый индекс. FastAPI обслуживает текущую версию.'],
+];
+const STACK: [string, string][] = [['Обработка', 'Python, PySpark'], ['Хранение', 'Parquet, SQLite, ClickHouse'], ['Модели', 'CatBoost, scikit-learn'], ['Текст', 'Sentence Transformers'], ['Оркестрация', 'Airflow'], ['Интерфейс', 'React, TypeScript, FastAPI']];
+const SOURCES: [string, string][] = [
+  ['Каталог Steam (Hugging Face)', 'https://huggingface.co/datasets/FronkonGames/steam-games-dataset'],
+  ['Основной архив отзывов', 'https://www.kaggle.com/datasets/kieranpoc/steam-reviews'],
+  ['Дополнительный архив', 'https://www.kaggle.com/datasets/forgemaster/steam-reviews-dataset'],
+  ['Steamworks API', 'https://partner.steamgames.com/doc/webapi/IUserReviewsService'],
+];
+
+export default function DataSection({ metrics }: { metrics: Metrics }) {
+  const t = useChartTokens();
+  const load = useLoad<OverviewData>('/dashboard/overview');
+  const d = load.data;
+  const spark = asRec(metrics.spark);
+  const stages = useMemo<[string, number][]>(() => Object.entries(asRec(spark.stage_seconds)).filter((e): e is [string, number] => isNum(e[1]) && e[1] >= 0).sort((a, b) => b[1] - a[1]), [spark]);
+  const stageOpt = useMemo(() => horizontalOption(stages, t.s2, t, { tipName: 'Секунды', digits: 1 }), [stages, t]);
+  const sizes = useMemo<[string, number][]>(() => (isNum(d?.core_games) && isNum(d?.indexed_games) ? [['Игры с метками', d.core_games], ['Игры в индексе', d.indexed_games]] : []), [d]);
+  const sizeOpt = useMemo(() => horizontalOption(sizes, t.s1, t, { tipName: 'Игры', digits: 0 }), [sizes, t]);
+  const config: [string, unknown][] = [['Версия Spark', spark.version], ['Master', spark.master], ['Ядра', spark.cores], ['Память driver', spark.driver_memory], ['Память executor', spark.executor_memory], ['Parallelism', spark.parallelism], ['Shuffle partitions', spark.shuffle_partitions], ['Строк до очистки', spark.rows_before], ['Строк после очистки', spark.rows_after], ['Время этапов, с', spark.total_seconds]];
+  const actual = config.filter(([, v]) => isNum(v) || (typeof v === 'string' && v.trim()));
+  const hitShare = isNum(d?.core_games) && d.core_games > 0 && isNum(d?.hits) ? d.hits / d.core_games : undefined;
+  const coverage = d?.label_summary?.complete_review_coverage;
+
+  return (
+    <div className="ml-body">
+      <LoadState error={load.error} loading={!d} reload={load.reload} />
+      {d && (
+        <>
+          <SummaryCards label="Объём опубликованных данных" items={[
+            { label: 'Строки отзывов (скан)', value: fmtInt(d.review_rows), hint: 'Сумма сканов, возможны пересечения' },
+            { label: 'Основной источник', value: fmtInt(d.primary_review_rows), hint: 'Строки основного архива отзывов' },
+            { label: 'Игры в источнике', value: fmtInt(d.source_game_rows), hint: 'Профиль исторического каталога' },
+            { label: 'Игры с метками', value: fmtInt(d.core_games), hint: 'Опубликованные записи ClickHouse' },
+            { label: 'Поисковый индекс', value: fmtInt(d.indexed_games), hint: 'Опубликованные записи векторов' },
+            { label: 'Отзывы в целевых окнах', value: fmtInt(d.label_reviews), hint: 'По опубликованной выборке' },
+          ]} />
+
+          <div className="ml-grid-2">
+            {sizes.length > 0 && (
+              <section className="ml-panel" aria-labelledby="ml-d-sizes">
+                <div className="ml-block-head"><h2 id="ml-d-sizes">Размер опубликованных витрин</h2><p>Профилирование источников и витрины ClickHouse. Это не текущий статус DAG.</p></div>
+                <Chart exportable label="Размер опубликованных витрин" height={200} option={sizeOpt} />
+                <p className="sr-only">{sizes.map(([k, v]) => `${k}: ${fmtInt(v)}`).join('; ')}.</p>
+              </section>
+            )}
+            <section className="ml-panel" aria-labelledby="ml-d-facts">
+              <div className="ml-block-head"><h2 id="ml-d-facts">Что известно об источниках</h2></div>
+              <dl className="ml-facts">
+                <div><dt>Срез отзывов</dt><dd>{d.label_summary?.review_snapshot || '\u2014'}</dd></div>
+                <div><dt>Даты отзывов</dt><dd>{d.review_dates?.min || '\u2014'} \u2014 {d.review_dates?.max || '\u2014'}</dd></div>
+                <div><dt>Даты размеченных релизов</dt><dd>{d.first_release || '\u2014'} \u2014 {d.last_release || '\u2014'}</dd></div>
+                <div><dt>Доля хитов (опубликовано)</dt><dd>{fmtPct(hitShare, 1)}</dd></div>
+                <div><dt>Средний рейтинг Вилсона</dt><dd>{fmt(d.mean_rating, 3)}</dd></div>
+                <div><dt>Полное покрытие отзывов</dt><dd>{coverage === true ? 'Подтверждено' : coverage === false ? 'Не подтверждено' : '\u2014'}</dd></div>
+              </dl>
+            </section>
+          </div>
+
+          <section className="ml-panel" aria-labelledby="ml-d-spark">
+            <div className="ml-block-head">
+              <h2 id="ml-d-spark">Spark: как это считалось</h2>
+              <p>Конфигурация проекта: PySpark 3.5.5, Parquet и временные признаки. Параметры конкретного запуска берутся только из отчёта.</p>
+            </div>
+            {actual.length > 0 && (
+              <dl className="ml-facts cols">
+                {actual.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{isNum(v) ? fmt(v, Number.isInteger(v) ? 0 : 2) : String(v)}</dd></div>)}
+              </dl>
+            )}
+            {stages.length > 0 && (
+              <>
+                <Chart exportable label="Время этапов Spark" height={Math.max(220, stages.length * 34 + 50)} option={stageOpt} />
+                <p className="sr-only">{stages.map(([k, v]) => `${k}: ${fmt(v, 1)} с`).join('; ')}.</p>
+              </>
+            )}
+            {!actual.length && !stages.length && <p className="ml-note">В отчёте нет данных о ресурсах Spark и длительности этапов. Они появятся здесь, когда будет опубликован раздел metrics.spark.</p>}
+          </section>
+
+          <div className="ml-grid-2">
+            <section className="ml-panel" aria-labelledby="ml-d-path">
+              <div className="ml-block-head"><h2 id="ml-d-path">Путь данных</h2><p>Схема процесса, а не статус запущенного DAG. Прогресс и ошибки смотрите в Airflow. Новые данные не заменяют текущую модель автоматически.</p></div>
+              <ol className="ml-steps">
+                {STEPS.map(([title, text]) => <li key={title}><h3>{title}</h3><p>{text}</p></li>)}
+              </ol>
+            </section>
+            <section className="ml-panel" aria-labelledby="ml-d-stack">
+              <div className="ml-block-head"><h2 id="ml-d-stack">Стек и источники</h2></div>
+              <dl className="ml-facts">{STACK.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+              <ul className="ml-links" role="list">
+                {SOURCES.map(([name, href]) => <li key={href}><a href={href} target="_blank" rel="noreferrer">{name}<Icon name="external" size={14} /><span className="sr-only"> (откроется в новой вкладке)</span></a></li>)}
+              </ul>
+            </section>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\Diagnostics.tsx
+### SIZE: 6502 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useMemo, useState } from 'react';
+import type { EChartsOption, SeriesOption } from 'echarts';
+import Chart from '../../components/Chart';
+import { Icon } from '../../components/ui';
+import { useChartTokens } from './chartTokens';
+import type { ChartTokens } from './chartTokens';
+import { fmt, isNum } from './format';
+import { asRec } from './logic';
+import type { Rec, TaskId } from './types';
+
+type Pt = [number, number];
+const isPt = (p: unknown): p is Pt => Array.isArray(p) && p.length === 2 && p.every(isNum);
+
+const CURVES: Record<string, [string, string, string, string][]> = {
+  hit: [['roc_curve', 'ROC-кривая', 'Доля ложных срабатываний', 'Доля найденных хитов'], ['pr_curve', 'Precision и Recall', 'Recall', 'Precision'], ['calibration_curve', 'Калибровка вероятностей', 'Предсказанная вероятность', 'Фактическая доля']],
+  rating: [['actual_vs_predicted', 'Факт и прогноз рейтинга', 'Фактический рейтинг', 'Прогноз']],
+};
+
+function curveOption(key: string, title: string, x: string, y: string, points: Pt[], t: ChartTokens): EChartsOption {
+  const series: SeriesOption[] = [
+    key === 'actual_vs_predicted'
+      ? { type: 'scatter', name: title, data: points, symbolSize: 5, itemStyle: { color: t.s1, opacity: 0.6 } }
+      : { type: 'line', name: title, data: points, showSymbol: points.length < 20, lineStyle: { width: 2.5, color: t.s1 }, itemStyle: { color: t.s1 } },
+  ];
+  if (['roc_curve', 'calibration_curve', 'actual_vs_predicted'].includes(key)) {
+    series.push({ type: 'line', name: 'Идеал или случайность', data: [[0, 0], [1, 1]], symbol: 'none', silent: true, lineStyle: { type: 'dashed', width: 1.5, color: t.muted } });
+  }
+  return {
+    grid: { left: 8, right: 16, top: 16, bottom: 40, containLabel: true },
+    tooltip: { trigger: 'item', valueFormatter: (v: unknown) => fmt(isNum(v) ? v : Number(v), 3) },
+    xAxis: { type: 'value', name: x, nameLocation: 'middle', nameGap: 28, min: 0, max: 1, splitLine: { lineStyle: { color: t.line } } },
+    yAxis: { type: 'value', name: y, min: 0, max: 1, splitLine: { lineStyle: { color: t.line } } },
+    series,
+  };
+}
+
+/** Optional diagnostics: only real published points are drawn; a curve is never reconstructed from a single score. */
+export default function Diagnostics({ entry, taskId }: { entry: Rec; taskId: TaskId }) {
+  const t = useChartTokens();
+  const [open, setOpen] = useState(true);
+  const curves = useMemo(() => (CURVES[taskId] ?? [])
+    .map(([key, title, x, y]) => ({ key, title, x, y, points: (Array.isArray(entry[key]) ? (entry[key] as unknown[]) : []).filter(isPt) }))
+    .filter(c => c.points.length > 0), [entry, taskId]);
+  const cm = entry.confusion_matrix;
+  const matrix = taskId === 'hit' && Array.isArray(cm) && cm.length === 2 && cm.every(r => Array.isArray(r) && r.length === 2 && r.every(v => isNum(v) && v >= 0)) ? (cm as number[][]) : undefined;
+  const importance = useMemo(() => Object.entries(asRec(entry.feature_importance)).filter((e): e is [string, number] => isNum(e[1])).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 20), [entry]);
+  if (!curves.length && !matrix && !importance.length) return null;
+
+  return (
+    <section className="ml-panel" aria-labelledby="ml-diag-title">
+      <div className="ml-block-head ml-row">
+        <div>
+          <h2 id="ml-diag-title">Диагностика выбранной модели</h2>
+          <p>Кривые, матрица ошибок и важность признаков из отчёта. Показаны только опубликованные точки.</p>
+        </div>
+        <button type="button" className="ghost sm" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+          <Icon name="chevron" size={14} className={open ? '' : 'flip-x'} />{open ? 'Свернуть' : 'Развернуть'}
+        </button>
+      </div>
+      {open && (
+        <div className="ml-grid-2">
+          {curves.map(c => (
+            <div key={c.key} className="ml-subpanel">
+              <h3>{c.title}</h3>
+              <Chart exportable label={c.title} height={300} option={curveOption(c.key, c.title, c.x, c.y, c.points, t)} />
+            </div>
+          ))}
+          {matrix && (
+            <div className="ml-subpanel">
+              <h3>Матрица ошибок</h3>
+              <p className="ml-note">Строки — факт, столбцы — прогноз.</p>
+              <Chart exportable label="Матрица ошибок" height={280} option={{
+                grid: { left: 8, right: 8, top: 10, bottom: 25, containLabel: true },
+                tooltip: { position: 'top' },
+                xAxis: { type: 'category', data: ['Не хит', 'Хит'], name: 'Прогноз', nameLocation: 'middle', nameGap: 30 },
+                yAxis: { type: 'category', inverse: true, data: ['Не хит', 'Хит'], name: 'Факт' },
+                visualMap: { min: 0, max: Math.max(1, ...matrix.flat()), show: false, inRange: { color: [t.dark ? '#2a2018' : '#f6e6dc', t.s1] } },
+                series: [{ type: 'heatmap', data: matrix.flatMap((r, i) => r.map((v, j) => [j, i, v])), label: { show: true, color: t.ink, formatter: (p: { value?: unknown }) => fmt(Array.isArray(p.value) ? p.value[2] : undefined, 0) } }],
+              }} />
+            </div>
+          )}
+          {importance.length > 0 && (
+            <div className="ml-subpanel">
+              <h3>Важность признаков</h3>
+              <p className="ml-note">Метод расчёта зависит от модели.</p>
+              <Chart exportable label="Важность признаков" height={Math.max(260, importance.length * 26 + 60)} option={{
+                grid: { left: 8, right: 24, top: 10, bottom: 10, containLabel: true },
+                tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+                xAxis: { type: 'value', splitLine: { lineStyle: { color: t.line } } },
+                yAxis: { type: 'category', inverse: true, data: importance.map(([k]) => k), axisLabel: { width: 140, overflow: 'truncate' } },
+                series: [{ type: 'bar', barMaxWidth: 16, itemStyle: { color: t.s2, borderRadius: [0, 4, 4, 0] }, data: importance.map(([, v]) => v) }],
+              }} />
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\EmptyTask.tsx
+### SIZE: 2299 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { Icon } from '../../components/ui';
+import { metricInfo } from './metricsDictionary';
+import { StatusBadge } from './parts';
+import type { TaskDef, TaskStatus } from './types';
+
+/** A task with no published metrics: say what it is, how it will be judged, and draw nothing. */
+export default function EmptyTask({ task, status }: { task: TaskDef; status: TaskStatus }) {
+  return (
+    <div className="ml-body" key={task.id}>
+      <section className="ml-panel ml-empty" aria-labelledby="ml-empty-title">
+        <div className="ml-empty-head">
+          <Icon name={task.icon} size={24} />
+          <div>
+            <div className="ml-tags"><span className="ml-chip">{task.subtitle}</span><StatusBadge status={status === 'published' ? 'none' : status} /></div>
+            <h2 id="ml-empty-title">{task.name}: метрик пока нет</h2>
+          </div>
+        </div>
+        <p className="ml-lead">{task.purpose}</p>
+        <p>{task.method}</p>
+        <p className="ml-note">В отчёте нет измеренных значений, поэтому цифры и графики не показаны. Отсутствие метрики не означает нулевое качество.</p>
+      </section>
+      <div className="ml-grid-2">
+        <section className="ml-panel" aria-labelledby="ml-upcoming-title">
+          <div className="ml-block-head"><h2 id="ml-upcoming-title">Какие метрики появятся</h2></div>
+          <dl className="ml-reading single">
+            {task.upcoming.map(k => (
+              <div key={k}>
+                <dt>{metricInfo(k).name}</dt>
+                <dd>{metricInfo(k).hint}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        <section className="ml-panel" aria-labelledby="ml-catalog-title">
+          <div className="ml-block-head"><h2 id="ml-catalog-title">Модели в каталоге</h2></div>
+          <ul className="ml-catalog" role="list">
+            {task.models.map(r => (
+              <li key={r.id}>
+                <div><b>{r.name}</b><small>{r.description}</small></div>
+                <span className="ml-badge none">Ожидает отчёт</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\format.ts
+### SIZE: 1403 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+const NBSP = '\u00a0';
+const MINUS = '\u2212';
+
+export const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+const tidy = (s: string) => s.replace(/[\u202f\u2009]/g, NBSP).replace(/^-/, MINUS);
+
+/** Russian locale: decimal comma, non-breaking thousands, fixed precision. Missing values become a dash. */
+export function fmt(v: unknown, digits = 4): string {
+  if (!isNum(v)) return '\u2014';
+  return tidy(v.toLocaleString('ru-RU', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
+}
+
+export const fmtInt = (v: unknown) => fmt(v, 0);
+
+export const fmtPct = (v: unknown, digits = 1) => (isNum(v) ? `${fmt(v * 100, digits)}%` : '\u2014');
+
+export function fmtSigned(v: number, digits = 4): string {
+  const body = fmt(Math.abs(v), digits);
+  if (Math.abs(v) < Math.pow(10, -digits) / 2) return body;
+  return (v > 0 ? '+' : MINUS) + body;
+}
+
+/** "в 7,8 раза" / "в 8 раз": the noun agrees with the number. */
+export function timesPhrase(r: number): string {
+  const rounded = Math.round(r * 10) / 10;
+  if (!Number.isInteger(rounded)) return `в ${fmt(rounded, 1)} раза`;
+  const n = Math.abs(rounded);
+  const last = n % 10, tens = n % 100;
+  const word = tens >= 11 && tens <= 14 ? 'раз' : last >= 2 && last <= 4 ? 'раза' : 'раз';
+  return `в ${fmt(n, 0)} ${word}`;
+}
+
+export const nbsp = (s: string) => s.replace(/ /g, NBSP);
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\logic.ts
+### SIZE: 3750 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { isNum } from './format';
+import { AUXILIARY_KEYS, metricInfo } from './metricsDictionary';
+import type { Metrics, ModelDef, Rec, TaskDef, TaskStatus, Tone } from './types';
+
+export { isNum };
+
+const EPS = 1e-12;
+
+export const asRec = (v: unknown): Rec => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : {});
+
+export const metricValue = (m: Metrics, id: string, key: string): number | undefined => {
+  const v = asRec(m[id])[key];
+  return isNum(v) ? v : undefined;
+};
+
+/** A model has a report when at least one quality metric is a real number; run time alone does not count. */
+export const hasReport = (m: Metrics, task: TaskDef, id: string): boolean =>
+  task.keys.some(k => !AUXILIARY_KEYS.includes(k) && metricValue(m, id, k) !== undefined);
+
+const sameValue = (a: number, b: number) => Math.abs(a - b) < EPS;
+
+/** Negative when `a` is better. Missing values always go last. */
+export function compareValues(a: number | undefined, b: number | undefined, lower: boolean): number {
+  if (a === undefined) return b === undefined ? 0 : 1;
+  if (b === undefined) return -1;
+  if (sameValue(a, b)) return 0;
+  return lower ? a - b : b - a;
+}
+
+export function compareModels(m: Metrics, keys: string[], a: ModelDef, b: ModelDef): number {
+  for (const k of keys) {
+    const c = compareValues(metricValue(m, a.id, k), metricValue(m, b.id, k), metricInfo(k).lower);
+    if (c !== 0) return c;
+  }
+  return 0;
+}
+
+/** Registry models plus any published model that uses the task prefix, e.g. hit_logreg_v2. */
+export function discoverModels(task: TaskDef, m: Metrics): ModelDef[] {
+  const known = new Set(task.models.map(r => r.id));
+  const extra = Object.keys(m)
+    .filter(id => id.startsWith(task.id + '_') && !known.has(id) && hasReport(m, task, id))
+    .map<ModelDef>(id => ({ id, name: id.slice(task.id.length + 1).replace(/_/g, ' '), family: 'Другие', description: 'Опубликованный эксперимент' }));
+  return [...task.models, ...extra];
+}
+
+export const rankModels = (task: TaskDef, m: Metrics, models: ModelDef[]): ModelDef[] =>
+  models
+    .filter(r => metricValue(m, r.id, task.primary) !== undefined)
+    .sort((a, b) => compareModels(m, [task.primary, ...task.tiebreak], a, b));
+
+export function bestPerMetric(m: Metrics, models: ModelDef[], keys: string[]): Record<string, number | undefined> {
+  const out: Record<string, number | undefined> = {};
+  for (const k of keys) {
+    const lower = metricInfo(k).lower;
+    const vals = models.map(r => metricValue(m, r.id, k)).filter(isNum);
+    out[k] = vals.length ? vals.reduce((a, b) => (compareValues(a, b, lower) <= 0 ? a : b)) : undefined;
+  }
+  return out;
+}
+
+export function deltaTone(delta: number, lower: boolean): Tone {
+  if (Math.abs(delta) < 5e-7) return 'flat';
+  return (lower ? delta < 0 : delta > 0) ? 'good' : 'bad';
+}
+
+export function taskStatus(task: TaskDef, m: Metrics): TaskStatus {
+  if (discoverModels(task, m).some(r => hasReport(m, task, r.id))) return 'published';
+  return task.research ? 'research' : 'none';
+}
+
+/** Metrics with at least one published value, in the order the task declares them. */
+export const keysInUse = (task: TaskDef, m: Metrics, models: ModelDef[]): string[] =>
+  task.keys.filter(k => k === task.primary || models.some(r => metricValue(m, r.id, k) !== undefined));
+
+/** Optional hit/rating split; a model-level split wins over the shared one. */
+export function splitFor(task: TaskDef, m: Metrics, modelId?: string): { split: Rec; shared: boolean } {
+  const own = modelId ? asRec(asRec(m[modelId]).splits) : {};
+  if (Object.keys(own).length) return { split: own, shared: false };
+  return { split: task.id === 'hit' || task.id === 'rating' ? asRec(m.splits) : {}, shared: true };
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\MarketSection.tsx
+### SIZE: 10856 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useMemo, useState } from 'react';
+import Chart from '../../components/Chart';
+import { Icon, Rank } from '../../components/ui';
+import { LoadState, genreLabel, useLoad } from '../Analytics';
+import type { MarketData } from '../Analytics';
+import { horizontalOption } from './chartOptions';
+import { useChartTokens } from './chartTokens';
+import type { ChartTokens } from './chartTokens';
+import { fmt, fmtInt, isNum } from './format';
+import SummaryCards from './SummaryCards';
+import type { EChartsOption } from 'echarts';
+
+type Annual = MarketData['annual'][number];
+
+const releasesOption = (rows: Annual[], t: ChartTokens): EChartsOption => ({
+  grid: { left: 8, right: 16, top: 24, bottom: rows.length > 15 ? 58 : 8, containLabel: true },
+  tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v: unknown) => fmtInt(isNum(v) ? v : Number(v)) },
+  xAxis: { type: 'category', data: rows.map(r => String(r.year)), axisLabel: { hideOverlap: true }, axisTick: { show: false } },
+  yAxis: { type: 'value', minInterval: 1, axisLabel: { formatter: (v: number) => fmtInt(v) }, splitLine: { lineStyle: { color: t.line } } },
+  dataZoom: rows.length > 15 ? [{ type: 'inside' }, { type: 'slider', height: 18, bottom: 4 }] : [],
+  series: [{ name: 'Релизы', type: 'bar', barMaxWidth: 34, data: rows.map(r => r.releases), itemStyle: { color: t.s1, borderRadius: [4, 4, 0, 0] } }],
+});
+
+const ratingOption = (rows: Annual[], t: ChartTokens): EChartsOption => ({
+  grid: { left: 8, right: 20, top: 24, bottom: 8, containLabel: true },
+  tooltip: { trigger: 'axis', valueFormatter: (v: unknown) => fmt(isNum(v) ? v : Number(v), 3) },
+  xAxis: { type: 'category', data: rows.map(r => String(r.year)), boundaryGap: false, axisLabel: { hideOverlap: true } },
+  yAxis: { type: 'value', min: 0, max: 1, axisLabel: { formatter: (v: number) => fmt(v, 2) }, splitLine: { lineStyle: { color: t.line } } },
+  series: [{ name: 'Рейтинг Вилсона', type: 'line', data: rows.map(r => r.rating), symbolSize: 6, lineStyle: { width: 3, color: t.s2 }, itemStyle: { color: t.s2 } }],
+});
+
+export default function MarketSection() {
+  const t = useChartTokens();
+  const load = useLoad<MarketData>('/dashboard/market');
+  const d = load.data;
+  const [year, setYear] = useState('all');
+  const [genre, setGenre] = useState('all');
+
+  const years = useMemo(() => [...new Set((d?.annual ?? []).map(r => r.year))].sort((a, b) => b - a), [d]);
+  const genres = useMemo(() => [...new Set((d?.genres ?? []).map(r => r.genre))].sort((a, b) => genreLabel(a).localeCompare(genreLabel(b), 'ru')), [d]);
+  const annual = useMemo(() => genre === 'all' ? (d?.annual ?? []) : (d?.genres ?? []).filter(r => r.genre === genre).sort((a, b) => a.year - b.year), [d, genre]);
+  const selected = annual.filter(r => year === 'all' || String(r.year) === year);
+  const byYear = useMemo(() => [...selected].filter(r => Number.isFinite(r.releases)).sort((a, b) => a.year - b.year), [selected]);
+  const rated = useMemo(() => byYear.filter(r => isNum(r.rating)), [byYear]);
+  const ranking = useMemo<[string, number][]>(() => {
+    const totals = new Map<string, number>();
+    for (const r of d?.genres ?? []) if (year === 'all' || String(r.year) === year) totals.set(r.genre, (totals.get(r.genre) ?? 0) + r.releases);
+    return [...totals].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([g, v]) => [genreLabel(g), v]);
+  }, [d, year]);
+  const saturation = useMemo<[string, number][]>(() => (d?.saturation ?? []).slice(0, 12).map(r => [genreLabel(r.genre), r.releases]), [d]);
+
+  const releasesOpt = useMemo(() => releasesOption(byYear, t), [byYear, t]);
+  const ratingOpt = useMemo(() => ratingOption(rated, t), [rated, t]);
+  const rankingOpt = useMemo(() => horizontalOption(ranking, t.s1, t, { tipName: 'Релизы', digits: 0 }), [ranking, t]);
+  const saturationOpt = useMemo(() => horizontalOption(saturation, t.s2, t, { tipName: 'Релизы', digits: 0 }), [saturation, t]);
+
+  return (
+    <div className="ml-body">
+      <LoadState error={load.error} loading={!d} reload={load.reload} />
+      {d && (
+        <>
+          <section className="ml-panel ml-filters" aria-label="Фильтры рынка">
+            <label>Год релиза
+              <select value={year} onChange={e => setYear(e.target.value)}>
+                <option value="all">Все годы</option>
+                {years.map(y => <option key={y} value={y}>{y}</option>)}
+              </select>
+            </label>
+            <label>Жанр (график релизов)
+              <select value={genre} onChange={e => setGenre(e.target.value)}>
+                <option value="all">Все жанры</option>
+                {genres.map(g => <option key={g} value={g}>{genreLabel(g)}</option>)}
+              </select>
+            </label>
+            <button type="button" className="ghost" disabled={year === 'all' && genre === 'all'} onClick={() => { setYear('all'); setGenre('all'); }}><Icon name="reset" size={16} />Сбросить фильтры</button>
+          </section>
+
+          <SummaryCards label="Итоги по рынку" items={[
+            { label: 'Релизы по фильтрам', value: fmtInt(selected.reduce((s, r) => s + r.releases, 0)), hint: genre === 'all' ? 'Уникальные игры по годам' : 'Игры выбранного жанра' },
+            { label: 'Годы в выборке', value: fmtInt(years.length), hint: 'Все опубликованные годы' },
+            { label: 'Жанровые категории', value: fmtInt(genres.length), hint: 'Включая категории ПО' },
+          ]} />
+
+          <div className="ml-grid-2">
+            <section className="ml-panel" aria-labelledby="ml-mk-releases">
+              <div className="ml-block-head"><h2 id="ml-mk-releases">Релизы по годам</h2><p>{genre === 'all' ? 'Все жанры' : genreLabel(genre)}, {year === 'all' ? 'все годы' : year}.</p></div>
+              {byYear.length ? <Chart exportable label="Количество релизов по годам" height={280} option={releasesOpt} /> : <p className="ml-note">Нет данных за выбранный период.</p>}
+            </section>
+            <section className="ml-panel" aria-labelledby="ml-mk-rating">
+              <div className="ml-block-head"><h2 id="ml-mk-rating">Средний рейтинг Вилсона по годам</h2><p>Осторожная оценка рейтинга по шкале от 0 до 1.</p></div>
+              {rated.length ? <Chart exportable label="Средний рейтинг Вилсона по годам" height={280} option={ratingOpt} /> : <p className="ml-note">Нет рейтингов за выбранный период.</p>}
+            </section>
+            <section className="ml-panel" aria-labelledby="ml-mk-genres">
+              <div className="ml-block-head"><h2 id="ml-mk-genres">Популярные жанры</h2><p>По числу релизов, {year === 'all' ? 'все годы' : year}. Игра может относиться к нескольким жанрам.</p></div>
+              {ranking.length ? <Chart exportable label="Жанры по количеству релизов" height={Math.max(240, ranking.length * 30 + 40)} option={rankingOpt} /> : <p className="ml-note">Нет данных.</p>}
+            </section>
+            <section className="ml-panel" aria-labelledby="ml-mk-sat">
+              <div className="ml-block-head"><h2 id="ml-mk-sat">Жанры за последние 365 дней выборки</h2><p>Исторический срез, а не последние 365 дней от сегодняшней даты. Фильтры не применяются.</p></div>
+              {saturation.length ? <Chart exportable label="Жанры за последние 365 дней выборки" height={Math.max(240, saturation.length * 30 + 40)} option={saturationOpt} /> : <p className="ml-note">Нет данных.</p>}
+            </section>
+          </div>
+
+          <div className="ml-grid-2">
+            <section className="ml-panel" aria-labelledby="ml-mk-annual">
+              <div className="ml-block-head"><h2 id="ml-mk-annual">Таблица по годам</h2></div>
+              <div className="ml-scroll" tabIndex={0} role="region" aria-label="Таблица релизов по годам, прокручивается по горизонтали">
+                <table className="ml-table plain">
+                  <caption className="sr-only">Релизы и средний рейтинг Вилсона по годам</caption>
+                  <thead><tr><th scope="col" className="c-model">Год</th><th scope="col">Релизы</th><th scope="col">Рейтинг Вилсона</th></tr></thead>
+                  <tbody>{selected.map(r => <tr key={r.year}><th scope="row" className="c-model">{r.year}</th><td>{fmtInt(r.releases)}</td><td>{fmt(r.rating, 3)}</td></tr>)}</tbody>
+                </table>
+              </div>
+            </section>
+            <section className="ml-panel" aria-labelledby="ml-mk-dev">
+              <div className="ml-block-head"><h2 id="ml-mk-dev">Студии с высоким рейтингом</h2><p>Вся опубликованная история, минимум три релиза. Фильтры не применяются.</p></div>
+              {d.developers?.length ? (
+                <div className="ml-scroll" tabIndex={0} role="region" aria-label="Таблица студий, прокручивается по горизонтали">
+                  <table className="ml-table plain">
+                    <caption className="sr-only">Студии с высоким средним рейтингом Вилсона</caption>
+                    <thead><tr><th scope="col" className="c-rank">Место</th><th scope="col" className="c-model">Студия</th><th scope="col">Релизы</th><th scope="col">Рейтинг Вилсона</th></tr></thead>
+                    <tbody>{d.developers.map((r, i) => <tr key={`${r.developer}-${i}`}><td className="c-rank"><Rank n={i + 1} best={i === 0} /></td><th scope="row" className="c-model">{r.developer}</th><td>{fmtInt(r.releases)}</td><td>{fmt(r.rating, 3)}</td></tr>)}</tbody>
+                  </table>
+                </div>
+              ) : <p className="ml-note">Нет данных о студиях.</p>}
+            </section>
+          </div>
+          <p className="ml-note">Источник: историческая выборка, опубликованная через /dashboard/market. Показатели описывают прошлые релизы и не прогнозируют будущие.</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\MetricCards.tsx
+### SIZE: 2797 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import type { CSSProperties, ReactNode } from 'react';
+import { fmtMetric, directionArrow, directionText, metricInfo, metricName } from './metricsDictionary';
+import { fmtSigned } from './format';
+import { InfoTip } from './parts';
+import { deltaTone, keysInUse, metricValue } from './logic';
+import type { Metrics, ModelDef, TaskDef } from './types';
+
+const GLYPH = { up: '\u25b2', down: '\u25bc' } as const;
+
+export default function MetricCards({ task, metrics, models, selected, baseline }: { task: TaskDef; metrics: Metrics; models: ModelDef[]; selected: ModelDef; baseline?: ModelDef }) {
+  const keys = keysInUse(task, metrics, models);
+  return (
+    <section className="ml-block" aria-labelledby="ml-kpi-title">
+      <div className="ml-block-head">
+        <h2 id="ml-kpi-title">Метрики модели «{selected.name}»</h2>
+        <p>Разница считается относительно baseline на том же test.</p>
+      </div>
+      <ul className="ml-kpis" role="list">
+        {keys.map((k, i) => {
+          const info = metricInfo(k);
+          const v = metricValue(metrics, selected.id, k);
+          const b = baseline ? metricValue(metrics, baseline.id, k) : undefined;
+          let delta: ReactNode;
+          if (v === undefined) delta = <span className="ml-delta flat">нет в отчёте</span>;
+          else if (baseline && selected.id === baseline.id) delta = <span className="ml-delta flat">точка отсчёта</span>;
+          else if (b === undefined) delta = <span className="ml-delta flat">baseline без значения</span>;
+          else {
+            const d = v - b;
+            const tone = deltaTone(d, info.lower);
+            delta = (
+              <span className={`ml-delta ${tone}`}>
+                <span aria-hidden="true">{d === 0 ? '' : d > 0 ? GLYPH.up : GLYPH.down} </span>
+                {fmtSigned(d, info.digits)} к baseline
+                <span className="sr-only">{tone === 'good' ? ', лучше baseline' : tone === 'bad' ? ', хуже baseline' : ', без изменений'}</span>
+              </span>
+            );
+          }
+          return (
+            <li className="ml-kpi" key={k} style={{ '--i': Math.min(i, 7) } as CSSProperties}>
+              <div className="ml-kpi-head">
+                <span className="ml-kpi-name">{metricName(k)}</span>
+                <InfoTip label={metricName(k)}>{info.hint}</InfoTip>
+              </div>
+              <strong className="ml-kpi-value" title={v === undefined ? 'Метрика не опубликована' : undefined}>{fmtMetric(k, v)}</strong>
+              <span className="ml-kpi-dir">{directionArrow(k)} {directionText(k)}</span>
+              {delta}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\metricsDictionary.ts
+### SIZE: 6137 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { fmt } from './format';
+
+export type MetricInfo = {
+  name: string;
+  /** Plain-language explanation shown in tooltips and in empty states. */
+  hint: string;
+  /** True when a smaller value is better. */
+  lower: boolean;
+  digits: number;
+  /** Values live on the 0..1 scale, so a comparison bar can show distance to the ideal. */
+  unit01?: boolean;
+};
+
+const m = (name: string, hint: string, o: Partial<Pick<MetricInfo, 'lower' | 'digits' | 'unit01'>> = {}): MetricInfo =>
+  ({ name, hint, lower: false, digits: 4, ...o });
+
+export const METRICS: Record<string, MetricInfo> = {
+  pr_auc: m('PR-AUC', 'Насколько высоко модель ставит настоящие хиты среди остальных игр. При редких хитах это главная метрика ранжирования. Случайное угадывание даёт значение, равное доле хитов в выборке; идеал — 1.', { unit01: true }),
+  roc_auc: m('ROC-AUC', 'Вероятность того, что случайный хит получит оценку выше, чем случайная игра без хита. 0,5 — случайное угадывание, 1 — идеал. При редких хитах выглядит оптимистичнее, чем есть.', { unit01: true }),
+  f1: m('F1', 'Баланс точности и полноты при сохранённом пороге. 0 означает, что модель не нашла ни одного хита.', { unit01: true }),
+  brier: m('Brier', 'Средний квадрат ошибки предсказанной вероятности. Чем меньше, тем ближе вероятности к реальной доле хитов.', { lower: true, unit01: true }),
+  precision: m('Precision', 'Какая доля игр, названных хитами, действительно оказалась хитами.', { unit01: true }),
+  recall: m('Recall', 'Какую долю настоящих хитов модель смогла найти.', { unit01: true }),
+  specificity: m('Specificity', 'Какую долю игр без хита модель верно не отметила как хиты.', { unit01: true }),
+  accuracy: m('Accuracy', 'Доля верных ответов. При редких хитах почти всегда высока и мало говорит о качестве.', { unit01: true }),
+  mcc: m('MCC', 'Корреляция Мэтьюса между прогнозом и фактом, от −1 до 1. Устойчива к дисбалансу классов.'),
+  mae: m('MAE', 'Средняя ошибка прогноза рейтинга по модулю, на шкале от 0 до 1.', { lower: true, unit01: true }),
+  rmse: m('RMSE', 'Похожа на MAE, но сильнее наказывает крупные промахи.', { lower: true, unit01: true }),
+  r2: m('R²', 'Какую долю разброса рейтингов объясняет модель. 0 — не лучше среднего значения, 1 — идеал; бывает отрицательной.'),
+  micro_f1: m('Micro-F1', 'F1 по всем жанровым меткам сразу. Частые жанры влияют сильнее, поэтому метрика отражает общее качество.', { unit01: true }),
+  macro_f1: m('Macro-F1', 'Средний F1 по жанрам, где каждый жанр весит одинаково. Показывает, как модель справляется с редкими жанрами.', { unit01: true }),
+  hamming_loss: m('Hamming loss', 'Доля неверно угаданных жанровых меток среди всех возможных.', { lower: true, unit01: true }),
+  subset_accuracy: m('Subset accuracy', 'Доля игр, у которых весь набор жанров угадан без единой ошибки.', { unit01: true }),
+  precision_at_k: m('Precision@K', 'Какая доля из первых K найденных игр действительно релевантна запросу.', { unit01: true }),
+  recall_at_k: m('Recall@K', 'Какую долю всех релевантных игр удалось показать среди первых K результатов.', { unit01: true }),
+  ndcg_at_k: m('nDCG@K', 'Качество порядка выдачи: релевантные игры должны стоять как можно выше.', { unit01: true }),
+  mrr: m('MRR', 'Насколько высоко в среднем стоит первый релевантный результат: 1 — всегда первым.', { unit01: true }),
+  silhouette: m('Silhouette', 'Насколько чётко кластеры отделены друг от друга, от −1 до 1. Чем больше, тем лучше.'),
+  davies_bouldin: m('Davies–Bouldin', 'Отношение разброса внутри кластеров к расстоянию между ними. Чем меньше, тем лучше.', { lower: true }),
+  calinski_harabasz: m('Calinski–Harabasz', 'Отношение разброса между кластерами к разбросу внутри них. Чем больше, тем лучше.'),
+  train_seconds: m('Обучение, с', 'Измеренное время обучения модели.', { lower: true, digits: 1 }),
+};
+
+export const metricInfo = (key: string): MetricInfo => METRICS[key] ?? { name: key, hint: '', lower: false, digits: 4 };
+
+export const metricName = (key: string) => metricInfo(key).name;
+export const directionArrow = (key: string) => (metricInfo(key).lower ? '\u2193' : '\u2191');
+export const directionText = (key: string) => (metricInfo(key).lower ? 'меньше — лучше' : 'больше — лучше');
+export const fmtMetric = (key: string, v: unknown) => fmt(v, metricInfo(key).digits);
+
+/** Keys that describe the run rather than the quality of a model. */
+export const AUXILIARY_KEYS = ['train_seconds'];
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\MlPage.tsx
+### SIZE: 4261 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Icon } from '../../components/ui';
+import { LoadState, useLoad } from '../Analytics';
+import DataSection from './DataSection';
+import MarketSection from './MarketSection';
+import TaskTabs from './TaskTabs';
+import TaskView from './TaskView';
+import { isNum } from './format';
+import { taskStatus } from './logic';
+import { TASKS, isTabId, taskById } from './tasks';
+import type { Report, TabId, TaskStatus } from './types';
+
+const DATE_KEYS = ['generated_at', 'created_at', 'report_date', 'updated_at', 'published_at'];
+const VERSION_KEYS = ['report_version', 'model_version', 'version'];
+
+function reportDate(r: Report | undefined): string | undefined {
+  for (const k of DATE_KEYS) {
+    const v = r?.[k];
+    if (typeof v === 'string' && v.trim()) {
+      const t = Date.parse(v);
+      return Number.isNaN(t) ? v.trim() : new Date(t).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+    }
+    if (isNum(v) && v > 1e9) return new Date(v > 1e12 ? v : v * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  return undefined;
+}
+
+function reportVersion(r: Report | undefined): string | undefined {
+  for (const k of VERSION_KEYS) {
+    const v = r?.[k];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+    if (isNum(v)) return String(v);
+  }
+  return undefined;
+}
+
+export default function MlPage() {
+  const report = useLoad<Report>('/dashboard/metrics');
+  const [params, setParams] = useSearchParams();
+  const requested = params.get('tab');
+  const active: TabId = isTabId(requested) ? requested : 'hit';
+  const data = report.data;
+  const metrics = useMemo(() => data?.metrics ?? {}, [data]);
+  const busy = !data && !report.error;
+
+  const statuses = useMemo(() => {
+    const out: Partial<Record<TabId, TaskStatus>> = {};
+    if (data) for (const t of TASKS) out[t.id] = taskStatus(t, metrics);
+    return out;
+  }, [data, metrics]);
+
+  const date = reportDate(data), version = reportVersion(data);
+  const task = taskById(active);
+
+  const download = () => {
+    if (!data?.metrics) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'Report.json'; a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  return (
+    <div className="ml">
+      <header className="page-head ml-head">
+        <div>
+          <h1>Качество моделей</h1>
+          <p>Как точно модели работают на отложенной выборке, какая из них лучшая и где её пределы.</p>
+          {(date || version) && <p className="ml-meta">Отчёт{date ? ` от ${date}` : ''}{version ? `, версия ${version}` : ''}</p>}
+        </div>
+        <div className="page-actions">
+          <button type="button" className={'ghost' + (busy ? ' is-busy' : '')} onClick={report.reload}><Icon name="refresh" size={16} className="spin-on-busy" />Обновить отчёт</button>
+          <button type="button" disabled={!data?.metrics} onClick={download}><Icon name="download" size={16} />Report.json</button>
+        </div>
+      </header>
+
+      <TaskTabs active={active} statuses={statuses} onChange={id => setParams({ tab: id })} />
+
+      <div role="tabpanel" id="ml-panel" aria-labelledby={`ml-tab-${active}`} tabIndex={-1} className="ml-panel-wrap">
+        {task && (
+          <>
+            <LoadState error={report.error} loading={busy} reload={report.reload} />
+            {data && !data.metrics && <div className="notice">Отчёт не содержит метрик, поэтому значения не показаны.</div>}
+            {data && <TaskView key={task.id} task={task} metrics={metrics} shap={data.shap} />}
+          </>
+        )}
+        {active === 'market' && <MarketSection />}
+        {active === 'data' && (
+          <>
+            {report.error && <LoadState error={report.error} loading={false} reload={report.reload} />}
+            <DataSection metrics={metrics} />
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\ModelTable.tsx
+### SIZE: 6438 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useMemo, useState } from 'react';
+import { Rank, useFlip } from '../../components/ui';
+import { directionArrow, directionText, fmtMetric, metricInfo, metricName } from './metricsDictionary';
+import { bestPerMetric, compareModels, hasReport, keysInUse, metricValue } from './logic';
+import type { Metrics, ModelDef, TaskDef } from './types';
+
+type SortDir = 'best' | 'worst';
+
+export default function ModelTable({ task, metrics, models, selectedId, onSelect }: { task: TaskDef; metrics: Metrics; models: ModelDef[]; selectedId: string; onSelect: (id: string) => void }) {
+  const [sortKey, setSortKey] = useState(task.primary);
+  const [dir, setDir] = useState<SortDir>('best');
+  const [showPending, setShowPending] = useState(false);
+
+  const keys = useMemo(() => keysInUse(task, metrics, models), [task, metrics, models]);
+  const key = keys.includes(sortKey) ? sortKey : task.primary;
+  const pending = models.filter(r => !hasReport(metrics, task, r.id));
+  const visible = models.filter(r => showPending || hasReport(metrics, task, r.id));
+  const order = key === task.primary ? [key, ...task.tiebreak] : [key];
+
+  // Merit order decides the place; the arrow only flips how rows are listed.
+  const byMerit = useMemo(() => [...visible].filter(r => metricValue(metrics, r.id, key) !== undefined).sort((a, b) => compareModels(metrics, order, a, b)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [visible.map(r => r.id).join('|'), metrics, key]);
+  const measured = dir === 'best' ? byMerit : [...byMerit].reverse();
+  const missing = visible.filter(r => metricValue(metrics, r.id, key) === undefined);
+  const rows = [...measured, ...missing];
+  const best = useMemo(() => bestPerMetric(metrics, models, keys), [metrics, models, keys]);
+  const flip = useFlip<HTMLTableSectionElement>(`${key}|${dir}|${showPending}`);
+
+  const onSort = (k: string) => {
+    if (k === key) setDir(d => (d === 'best' ? 'worst' : 'best'));
+    else { setSortKey(k); setDir('best'); }
+  };
+  const ariaSort = (k: string): 'ascending' | 'descending' | 'none' => {
+    if (k !== key) return 'none';
+    const lower = metricInfo(k).lower;
+    return (dir === 'best') === lower ? 'ascending' : 'descending';
+  };
+
+  return (
+    <section className="ml-panel" aria-labelledby="ml-table-title">
+      <div className="ml-block-head">
+        <h2 id="ml-table-title">Сравнение моделей на test</h2>
+        <p>Нажмите на заголовок столбца, чтобы отсортировать; повторное нажатие меняет порядок. Нажмите на модель, чтобы увидеть её метрики выше.</p>
+      </div>
+      {pending.length > 0 && (
+        <label className="ml-check">
+          <input type="checkbox" checked={showPending} onChange={e => setShowPending(e.target.checked)} />
+          Показывать модели без отчёта ({pending.length})
+        </label>
+      )}
+      <div className="ml-scroll" tabIndex={0} role="region" aria-label="Таблица сравнения моделей, прокручивается по горизонтали">
+        <table className="ml-table">
+          <caption className="sr-only">Метрики моделей на test. Лучшее значение в каждом столбце подчёркнуто. Модель без отчёта показана прочерками.</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="c-rank">Место</th>
+              <th scope="col" className="c-model">Модель</th>
+              {keys.map(k => (
+                <th key={k} scope="col" className={k === key ? 'is-sorted' : ''} aria-sort={ariaSort(k)}>
+                  <button type="button" className="ml-sort" onClick={() => onSort(k)} title={`${metricInfo(k).hint} Нажмите, чтобы отсортировать.`}>
+                    {metricName(k)}<span className="ml-dir" aria-hidden="true">{directionArrow(k)}</span>
+                    <span className="sr-only">, {directionText(k)}</span>
+                  </button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody ref={flip}>
+            {rows.map(r => {
+              const place = byMerit.findIndex(x => x.id === r.id);
+              const reported = hasReport(metrics, task, r.id);
+              return (
+                <tr key={r.id} data-flip={r.id} className={(selectedId === r.id ? 'is-selected ' : '') + (r.baseline ? 'is-baseline ' : '') + (reported ? '' : 'is-pending')}>
+                  <td className="c-rank">{place >= 0 ? <Rank n={place + 1} best={place === 0} /> : <span className="rank empty" title="Нет отчёта">{'\u2014'}</span>}</td>
+                  <th scope="row" className="c-model">
+                    {reported ? (
+                      <button type="button" className="ml-model-btn" aria-pressed={selectedId === r.id} onClick={() => onSelect(r.id)}>
+                        <b>{r.name}</b>
+                        <small>{r.family}{r.baseline ? ', точка отсчёта' : ''}</small>
+                      </button>
+                    ) : (
+                      <span className="ml-model-btn static"><b>{r.name}</b><small>Нет отчёта</small></span>
+                    )}
+                  </th>
+                  {keys.map(k => {
+                    const v = metricValue(metrics, r.id, k);
+                    const isBest = v !== undefined && best[k] !== undefined && Math.abs(v - (best[k] as number)) < 1e-12;
+                    return (
+                      <td key={k} className={(isBest ? 'is-best ' : '') + (k === key ? 'is-sorted' : '')} title={v === undefined ? 'Метрика не опубликована' : String(v)}>
+                        {fmtMetric(k, v)}
+                        {isBest && <span className="sr-only"> (лучшее значение)</span>}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p className="ml-note">Подсветка показывает наибольшее или наименьшее значение в столбце, а не статистически доказанное превосходство. Строка «точка отсчёта» — baseline.</p>
+    </section>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\parts.tsx
+### SIZE: 2153 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useId, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
+import type { TaskStatus, TrustItem } from './types';
+
+export const STATUS_LABEL: Record<TaskStatus, string> = { published: 'Опубликовано', research: 'Research', none: 'Нет отчёта' };
+
+export function StatusBadge({ status }: { status: TaskStatus }) {
+  return <span className={`ml-badge ${status}`}>{STATUS_LABEL[status]}</span>;
+}
+
+/** Explanation on hover and keyboard focus; Escape dismisses it without moving focus. */
+export function InfoTip({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  const [dismissed, setDismissed] = useState(false);
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setDismissed(true); };
+  return (
+    <span className={'ml-tip' + (dismissed ? ' is-dismissed' : '')} onMouseLeave={() => setDismissed(false)} onBlur={() => setDismissed(false)} onKeyDown={onKey}>
+      <button type="button" className="ml-tip-btn" aria-label={`Что такое ${label}`} aria-describedby={id}>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"><circle cx="8" cy="8" r="6.5" /><path d="M8 7.2v4M8 4.9v.1" /></svg>
+      </button>
+      <span role="tooltip" id={id} className="ml-tip-body">{children}</span>
+    </span>
+  );
+}
+
+export function Mark({ tone }: { tone: TrustItem['tone'] }) {
+  const paths: Record<TrustItem['tone'], string> = {
+    good: 'M3.5 8.5l3 3 6-7',
+    warn: 'M8 3.5v5.5M8 11.6v.1',
+    info: 'M8 7.5v4M8 4.9v.1',
+  };
+  return (
+    <svg className={`ml-mark ${tone}`} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      {tone === 'warn' ? <path d="M8 1.8l6.6 11.4H1.4z" strokeWidth="1.4" /> : <circle cx="8" cy="8" r="6.6" strokeWidth="1.4" />}
+      <path d={paths[tone]} />
+    </svg>
+  );
+}
+
+export const toneWord = { good: 'Сильная сторона', warn: 'Ограничение', info: 'К сведению' } as const;
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\ReadingGuide.tsx
+### SIZE: 615 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import type { TaskDef } from './types';
+
+export default function ReadingGuide({ task }: { task: TaskDef }) {
+  if (!task.reading.length) return null;
+  return (
+    <section className="ml-panel" aria-labelledby="ml-reading-title">
+      <div className="ml-block-head">
+        <h2 id="ml-reading-title">Как читать и ограничения</h2>
+        <p>{task.method}</p>
+      </div>
+      <dl className="ml-reading">
+        {task.reading.map(r => (
+          <div key={r.term}>
+            <dt>{r.term}</dt>
+            <dd>{r.text}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\ShapPanel.tsx
+### SIZE: 1224 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useState } from 'react';
+import { Icon } from '../../components/ui';
+
+/** The SHAP figure is published as a PNG by the API; it shows influence on the model, not cause and effect. */
+export default function ShapPanel({ task }: { task: 'hit' | 'rating' }) {
+  const [broken, setBroken] = useState(false);
+  if (broken) return null;
+  const src = `/dashboard/shap/${task}`;
+  return (
+    <section className="ml-panel" aria-labelledby={`ml-shap-${task}`}>
+      <div className="ml-block-head ml-row">
+        <div>
+          <h2 id={`ml-shap-${task}`}>Какие признаки двигают оценку: SHAP</h2>
+          <p>Глобальная важность признаков CatBoost. Это вклад в оценку модели, а не причинная связь.</p>
+        </div>
+        <a className="button ghost sm" href={src} target="_blank" rel="noreferrer">Открыть PNG<Icon name="external" size={14} /></a>
+      </div>
+      <img className="ml-shap" src={src} alt="Столбчатая диаграмма глобальной важности признаков SHAP для выбранной модели" loading="lazy" onError={() => setBroken(true)} />
+    </section>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\SplitBar.tsx
+### SIZE: 2985 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import type { CSSProperties } from 'react';
+import { fmt, fmtInt, fmtPct, isNum } from './format';
+import { asRec } from './logic';
+import type { Rec } from './types';
+
+const PARTS: [string, string, string][] = [
+  ['train', 'Обучение', 'var(--series-2)'],
+  ['calibration', 'Калибровка', 'var(--series-3)'],
+  ['validation', 'Валидация', 'var(--series-4)'],
+  ['test', 'Тест', 'var(--series-1)'],
+];
+
+const text = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : undefined);
+
+function period(split: Rec, key: string): string | undefined {
+  const own = asRec(asRec(split.periods)[key]);
+  const from = text(split[`${key}_start`]) ?? text(split[`${key}_from`]) ?? text(own.start) ?? text(own.from);
+  const to = text(split[`${key}_end`]) ?? text(split[`${key}_to`]) ?? text(own.end) ?? text(own.to);
+  return from || to ? `${from ?? '\u2014'} \u2014 ${to ?? '\u2014'}` : undefined;
+}
+
+export default function SplitBar({ split, shared }: { split: Rec; shared: boolean }) {
+  const parts = PARTS.filter(([k]) => isNum(split[k]) && (split[k] as number) > 0).map(([k, label, color]) => ({ k, label, color, n: split[k] as number, period: period(split, k) }));
+  const total = parts.reduce((s, p) => s + p.n, 0);
+  if (!total) return null;
+  const summary = parts.map(p => `${p.label}: ${fmtInt(p.n)} игр, ${fmtPct(p.n / total, 1)}`).join('; ');
+  return (
+    <section className="ml-panel" aria-labelledby="ml-split-title">
+      <div className="ml-block-head">
+        <h2 id="ml-split-title">Разбиение выборки</h2>
+        <p>{shared ? 'Общее для прогнозных моделей успешности и рейтинга.' : 'Разбиение, указанное в отчёте выбранной модели.'} Всего {fmtInt(total)} игр.</p>
+      </div>
+      <div className="ml-split-track" role="img" aria-label={`Разбиение выборки. ${summary}`}>
+        {parts.map(p => <span key={p.k} style={{ width: `${(p.n / total) * 100}%`, background: p.color }} />)}
+      </div>
+      <dl className="ml-split-legend" style={{ '--cols': Math.min(parts.length, 4) } as CSSProperties}>
+        {parts.map(p => (
+          <div key={p.k}>
+            <dt><i style={{ background: p.color }} aria-hidden="true" />{p.label}</dt>
+            <dd><b>{fmtInt(p.n)}</b><span>{fmt((p.n / total) * 100, 1)}%</span></dd>
+            {p.period && <dd className="ml-split-period">{p.period}</dd>}
+          </div>
+        ))}
+      </dl>
+      <p className="ml-note">Игры упорядочены по дате релиза: модель учится на ранних, калибруется и проверяется на более поздних. Так будущее не попадает в обучение, а оценка на test честнее случайного разбиения.</p>
+    </section>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\SummaryCards.tsx
+### SIZE: 819 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import type { CSSProperties } from 'react';
+
+export type Summary = { label: string; value: string; hint?: string };
+
+/** Totals shown above charts in the market and data sections: same card shape as the metric cards. */
+export default function SummaryCards({ items, label }: { items: Summary[]; label: string }) {
+  return (
+    <ul className="ml-kpis" role="list" aria-label={label}>
+      {items.map((s, i) => (
+        <li className="ml-kpi" key={s.label} style={{ '--i': Math.min(i, 7) } as CSSProperties}>
+          <span className="ml-kpi-name">{s.label}</span>
+          <strong className="ml-kpi-value" title={s.value === '\u2014' ? 'Нет данных в отчёте' : undefined}>{s.value}</strong>
+          {s.hint && <span className="ml-kpi-dir">{s.hint}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\TaskCharts.tsx
+### SIZE: 10153 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import Chart from '../../components/Chart';
+import { Segmented } from '../../components/ui';
+import { genreLabel } from '../Analytics';
+import { horizontalOption, hitScoresOption, regressionOption, thresholdOption } from './chartOptions';
+import type { RegressionRow, ScoreRow } from './chartOptions';
+import { useChartTokens } from './chartTokens';
+import { fmt, fmtPct, isNum } from './format';
+import { asRec, hasReport, metricValue, rankModels } from './logic';
+import { directionArrow, fmtMetric, metricName } from './metricsDictionary';
+import type { Metrics, ModelDef, TaskDef } from './types';
+
+type Props = { task: TaskDef; metrics: Metrics; models: ModelDef[] };
+
+function ChartPanel({ id, title, note, children }: { id: string; title: string; note?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="ml-panel" aria-labelledby={id}>
+      <div className="ml-block-head">
+        <h2 id={id}>{title}</h2>
+        {note && <p>{note}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function HitCharts({ task, metrics, models }: Props) {
+  const t = useChartTokens();
+  const dist = asRec(metrics.hit_distribution);
+  const prevalence = isNum(dist.train_prevalence) ? dist.train_prevalence : undefined;
+  const rows = useMemo<ScoreRow[]>(() => models
+    .filter(r => hasReport(metrics, task, r.id) && (metricValue(metrics, r.id, 'pr_auc') !== undefined || metricValue(metrics, r.id, 'roc_auc') !== undefined))
+    .map(r => ({ name: r.name, baseline: !!r.baseline, pr: metricValue(metrics, r.id, 'pr_auc'), roc: metricValue(metrics, r.id, 'roc_auc') })), [metrics, models, task]);
+  const thresholds = useMemo(() => Object.entries(asRec(dist.threshold_sensitivity)).filter((e): e is [string, number] => isNum(e[1])).sort((a, b) => Number(a[0]) - Number(b[0])), [dist]);
+  const scoreOption = useMemo(() => hitScoresOption(rows, prevalence, t), [rows, prevalence, t]);
+  const thresholdOpt = useMemo(() => thresholdOption(thresholds, '500', t), [thresholds, t]);
+
+  return (
+    <div className={thresholds.length ? 'ml-grid-2' : ''}>
+      {rows.length > 0 && (
+        <ChartPanel id="ml-chart-scores" title="PR-AUC и ROC-AUC против baseline" note={<>Пунктир — доля хитов{prevalence !== undefined ? ` (${fmtPct(prevalence, 1)})` : ''}: PR-AUC случайного угадывания. ROC-AUC случайной модели равен 0,5.</>}>
+          <Chart exportable label="PR-AUC и ROC-AUC по моделям" height={320} option={scoreOption} />
+          <p className="sr-only">{rows.map(r => `${r.name}: PR-AUC ${fmt(r.pr, 4)}, ROC-AUC ${fmt(r.roc, 4)}`).join('; ')}.</p>
+        </ChartPanel>
+      )}
+      {thresholds.length > 0 && (
+        <ChartPanel id="ml-chart-threshold" title="Как порог отзывов меняет долю хитов" note="Доля хитов в train при другом минимуме отзывов. Это свойство определения хита, а не порог вероятности модели.">
+          <Chart exportable label="Доля хитов при разных порогах отзывов" height={320} option={thresholdOpt} />
+          <p className="sr-only">{thresholds.map(([k, v]) => `от ${k} отзывов: ${fmtPct(v, 2)}`).join('; ')}.</p>
+        </ChartPanel>
+      )}
+    </div>
+  );
+}
+
+function RatingCharts({ task, metrics, models }: Props) {
+  const t = useChartTokens();
+  const keys = ['mae', 'rmse', 'r2'].filter(k => models.some(r => metricValue(metrics, r.id, k) !== undefined));
+  const rows = useMemo<RegressionRow[]>(() => models
+    .filter(r => hasReport(metrics, task, r.id))
+    .map(r => ({ name: r.name, baseline: !!r.baseline, values: keys.map(k => metricValue(metrics, r.id, k)) })), [metrics, models, task, keys.join('|')]);
+  const option = useMemo(() => regressionOption(keys.map(k => `${metricName(k)} ${directionArrow(k)}`), rows, t), [keys.join('|'), rows, t]);
+  if (!rows.length || !keys.length) return null;
+  return (
+    <ChartPanel id="ml-chart-rating" title="MAE, RMSE и R² против baseline" note="Для MAE и RMSE меньше — лучше, для R² больше — лучше. Все значения на одной шкале.">
+      <Chart exportable label="MAE, RMSE и R² по моделям" height={320} option={option} />
+      <p className="sr-only">{rows.map(r => `${r.name}: ${keys.map((k, i) => `${metricName(k)} ${fmt(r.values[i], 4)}`).join(', ')}`).join('; ')}.</p>
+    </ChartPanel>
+  );
+}
+
+function GenreCharts({ metrics, models }: Props) {
+  const t = useChartTokens();
+  const withGenres = models.filter(r => Object.values(asRec(asRec(metrics[r.id]).per_genre_f1)).some(isNum));
+  const [pick, setPick] = useState('');
+  const current = withGenres.find(r => r.id === pick) ?? withGenres[0];
+  const scored = models.filter(r => metricValue(metrics, r.id, 'micro_f1') !== undefined || metricValue(metrics, r.id, 'macro_f1') !== undefined);
+
+  const rows = useMemo<[string, number][]>(() => current
+    ? Object.entries(asRec(asRec(metrics[current.id]).per_genre_f1)).filter((e): e is [string, number] => isNum(e[1])).sort((a, b) => b[1] - a[1]).map(([g, v]) => [genreLabel(g), v])
+    : [], [metrics, current]);
+  const color = current ? [t.s2, t.s1, t.s3, t.s4][withGenres.indexOf(current) % 4] : t.s1;
+  const option = useMemo(() => horizontalOption(rows, color, t, { max: 1, tipName: 'F1 жанра' }), [rows, color, t]);
+
+  const allGenres = useMemo(() => [...new Set(withGenres.flatMap(r => Object.keys(asRec(asRec(metrics[r.id]).per_genre_f1))))], [metrics, withGenres]);
+
+  return (
+    <>
+      <ChartPanel id="ml-chart-genre" title="F1 по каждому жанру" note="Чем длиннее столбец, тем лучше модель угадывает жанр. Жанры отсортированы от лучшего к худшему.">
+        {current ? (
+          <>
+            {withGenres.length > 1 && <Segmented label="Модель для графика жанров" value={current.id} onChange={setPick} options={withGenres.map(r => ({ value: r.id, label: r.name }))} />}
+            <Chart exportable label={`F1 по жанрам: ${current.name}`} height={Math.min(900, Math.max(280, rows.length * 26 + 50))} option={option} />
+            <p className="sr-only">{rows.map(([g, v]) => `${g}: ${fmt(v, 3)}`).join('; ')}.</p>
+          </>
+        ) : <p className="ml-note">В отчёте нет значений F1 по отдельным жанрам.</p>}
+      </ChartPanel>
+      {scored.length > 0 && (
+        <ChartPanel id="ml-micro-macro" title="Почему Micro-F1 и Macro-F1 различаются">
+          <div className="ml-grid-2 tight">
+            <p>Micro-F1 считает все решения «игра — жанр» вместе, поэтому его определяют частые жанры. Macro-F1 усредняет F1 по жанрам: редкий жанр весит столько же, сколько частый. Если Macro заметно ниже Micro, модель хуже справляется с редкими жанрами.</p>
+            <dl className="ml-facts">
+              {scored.map(r => (
+                <div key={r.id}>
+                  <dt>{r.name}</dt>
+                  <dd>Micro {fmtMetric('micro_f1', metricValue(metrics, r.id, 'micro_f1'))}<span aria-hidden="true"> / </span><span className="sr-only">, </span>Macro {fmtMetric('macro_f1', metricValue(metrics, r.id, 'macro_f1'))}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </ChartPanel>
+      )}
+      {withGenres.length > 0 && (
+        <section className="ml-panel" aria-labelledby="ml-genre-table-title">
+          <details className="ml-details">
+            <summary id="ml-genre-table-title">Таблица F1 по жанрам ({allGenres.length})</summary>
+            <div className="ml-scroll" tabIndex={0} role="region" aria-label="Таблица F1 по жанрам, прокручивается по горизонтали">
+              <table className="ml-table plain">
+                <caption className="sr-only">F1 по жанрам для каждой модели</caption>
+                <thead><tr><th scope="col" className="c-model">Жанр</th>{withGenres.map(r => <th key={r.id} scope="col">{r.name}</th>)}</tr></thead>
+                <tbody>
+                  {allGenres.map(g => (
+                    <tr key={g}>
+                      <th scope="row" className="c-model">{genreLabel(g)}</th>
+                      {withGenres.map(r => <td key={r.id}>{fmt(asRec(asRec(metrics[r.id]).per_genre_f1)[g], 3)}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </section>
+      )}
+    </>
+  );
+}
+
+/** Generic fallback for tasks without a dedicated chart: the primary metric per model. */
+function PrimaryBars({ task, metrics, models }: Props) {
+  const t = useChartTokens();
+  const rows = useMemo<[string, number][]>(() => rankModels(task, metrics, models).map(r => [r.name, metricValue(metrics, r.id, task.primary)!]), [task, metrics, models]);
+  const option = useMemo(() => horizontalOption(rows, t.s1, t, { tipName: metricName(task.primary), digits: 4 }), [rows, t, task.primary]);
+  if (!rows.length) return null;
+  return (
+    <ChartPanel id="ml-chart-primary" title={`${metricName(task.primary)} по моделям`}>
+      <Chart exportable label={`${metricName(task.primary)} по моделям`} height={Math.max(200, rows.length * 44 + 50)} option={option} />
+      <p className="sr-only">{rows.map(([n, v]) => `${n}: ${fmtMetric(task.primary, v)}`).join('; ')}.</p>
+    </ChartPanel>
+  );
+}
+
+export default function TaskCharts(props: Props) {
+  switch (props.task.id) {
+    case 'hit': return <HitCharts {...props} />;
+    case 'rating': return <RatingCharts {...props} />;
+    case 'genre': return <GenreCharts {...props} />;
+    default: return <PrimaryBars {...props} />;
+  }
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\tasks.ts
+### SIZE: 14122 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import type { ModelDef, TabId, TaskDef, TaskId } from './types';
+
+const model = (id: string, name: string, family: string, description: string, baseline = false): ModelDef =>
+  ({ id, name, family, description, ...(baseline ? { baseline: true } : {}) });
+
+export const TASKS: TaskDef[] = [
+  {
+    id: 'hit',
+    name: 'Успешность релиза',
+    subtitle: 'Бинарная классификация',
+    icon: 'target',
+    primary: 'pr_auc',
+    tiebreak: ['brier', 'roc_auc'],
+    keys: ['pr_auc', 'roc_auc', 'f1', 'brier', 'precision', 'recall', 'specificity', 'mcc', 'accuracy', 'train_seconds'],
+    gain: 'ratio',
+    purpose: 'Оценивает, станет ли игра хитом: от 500 отзывов и не менее 80% положительных за первые 90 дней после релиза.',
+    method: 'Хиты редки, поэтому главная метрика — PR-AUC: она показывает, сколько настоящих хитов модель ставит выше остальных. Все модели сравниваются на одном хронологическом test.',
+    upcoming: ['pr_auc', 'roc_auc', 'f1', 'brier'],
+    models: [
+      model('hit_baseline', 'Baseline', 'Baseline', 'Константный прогноз: у всех игр одинаковая вероятность хита', true),
+      model('hit_logreg', 'Logistic Regression', 'Линейные', 'Линейный классификатор'),
+      model('hit_random_forest', 'Random Forest', 'Деревья', 'Ансамбль деревьев'),
+      model('hit_uncalibrated', 'CatBoost', 'Бустинг', 'Градиентный бустинг без калибровки вероятностей'),
+      model('hit_calibrated', 'CatBoost · calibrated', 'Бустинг', 'Градиентный бустинг с калибровкой вероятностей'),
+      model('hit_xgboost', 'XGBoost', 'Бустинг', 'Планируемый эксперимент'),
+      model('hit_lightgbm', 'LightGBM', 'Бустинг', 'Планируемый эксперимент'),
+    ],
+    reading: [
+      { term: 'Калибровка и Brier', text: 'Brier измеряет честность вероятностей: чем он меньше, тем ближе прогноз «30%» к реальной доле хитов среди таких игр. Калибровка выравнивает вероятности, но почти не меняет порядок игр, поэтому PR-AUC до и после неё совпадает или почти совпадает.' },
+      { term: 'PR-AUC важнее ROC-AUC при дисбалансе', text: 'Игр без хита подавляющее большинство. ROC-AUC может быть высоким, даже если среди лучших по оценке много обычных игр. PR-AUC считает именно долю хитов в верхней части списка, а у случайного угадывания равен доле хитов.' },
+      { term: 'Порог выбирается вне test', text: 'F1, precision и recall зависят от порога. Его подбирают на отдельной выборке (калибровка или валидация), а test используется один раз для итоговой оценки, чтобы не подгонять модель под него.' },
+      { term: 'SHAP не означает причинность', text: 'SHAP показывает, какие признаки сильнее сдвигают оценку модели. Это не доказательство того, что изменение признака изменит судьбу игры.' },
+      { term: 'Это не прогноз продаж', text: 'Оценка относится к раннему успеху по отзывам на исторических данных. Выручка, продажи и онлайн не прогнозируются.' },
+      { term: 'Подсветка не доказывает превосходство', text: 'Лучшее значение в столбце — просто максимум или минимум. Доверительных интервалов в отчёте нет, поэтому малые разницы могут быть шумом.' },
+    ],
+  },
+  {
+    id: 'rating',
+    name: 'Рейтинг игры',
+    subtitle: 'Регрессия · рейтинг Вилсона',
+    icon: 'line',
+    primary: 'mae',
+    tiebreak: ['rmse', 'r2'],
+    keys: ['mae', 'rmse', 'r2', 'train_seconds'],
+    gain: 'relative',
+    purpose: 'Предсказывает осторожную оценку рейтинга игры по шкале от 0 до 1 (нижняя граница интервала Вилсона).',
+    method: 'Цель — нижняя граница интервала Вилсона, а не доля положительных отзывов. Ошибки MAE и RMSE меньше — лучше, R² больше — лучше.',
+    upcoming: ['mae', 'rmse', 'r2'],
+    models: [
+      model('rating_baseline', 'Baseline', 'Baseline', 'Средний рейтинг без учёта признаков игры', true),
+      model('rating_ridge', 'Ridge', 'Линейные', 'Регуляризованная линейная регрессия'),
+      model('rating_random_forest', 'Random Forest', 'Деревья', 'Ансамбль деревьев'),
+      model('rating_model', 'CatBoost', 'Бустинг', 'Градиентный бустинг для рейтинга'),
+      model('rating_xgboost', 'XGBoost', 'Бустинг', 'Планируемый эксперимент'),
+      model('rating_lightgbm', 'LightGBM', 'Бустинг', 'Планируемый эксперимент'),
+    ],
+    reading: [
+      { term: 'Что такое рейтинг Вилсона', text: 'Это нижняя граница доверительного интервала доли положительных отзывов. У игр с малым числом отзывов она ниже, чем простая доля, поэтому оценка осторожна.' },
+      { term: 'Как читать MAE, RMSE и R²', text: 'MAE — типичная ошибка в долях рейтинга. RMSE сильнее наказывает крупные промахи. R² показывает, какую часть разброса рейтингов объясняет модель; значение около нуля означает «не лучше среднего».' },
+      { term: 'Что такое baseline', text: 'Baseline предсказывает рейтинг без учёта признаков игры. Если модель не заметно лучше него, признаки почти ничего не добавляют.' },
+      { term: 'SHAP не означает причинность', text: 'Признаки с большим вкладом в оценку — это то, на что опирается модель, а не рычаги, которыми можно управлять.' },
+      { term: 'Оценка не гарантирует результат', text: 'Прогноз рейтинга — исторический ориентир. Он не предсказывает продажи и не заменяет реакцию игроков.' },
+    ],
+  },
+  {
+    id: 'genre',
+    name: 'Жанры по описанию',
+    subtitle: 'Многометочная NLP',
+    icon: 'tags',
+    primary: 'micro_f1',
+    tiebreak: ['macro_f1'],
+    keys: ['micro_f1', 'macro_f1', 'hamming_loss', 'subset_accuracy', 'train_seconds'],
+    gain: 'points',
+    purpose: 'Определяет жанры игры по тексту описания. Одна игра может относиться к нескольким жанрам.',
+    method: 'Micro-F1 отражает общее качество по всем меткам, Macro-F1 даёт равный вес каждому жанру. Сравниваются результаты одного опубликованного отчёта; baseline — TF-IDF.',
+    upcoming: ['micro_f1', 'macro_f1', 'hamming_loss'],
+    models: [
+      model('genre_tfidf', 'TF-IDF · OvR', 'Линейные', 'Текстовый baseline: частоты слов и по одному классификатору на жанр', true),
+      model('genre_embeddings', 'Sentence Transformers', 'Эмбеддинги', 'Классификация по смысловому вектору описания'),
+      model('genre_svm', 'TF-IDF · Linear SVM', 'Линейные', 'Планируемый эксперимент'),
+      model('genre_catboost', 'CatBoost · embeddings', 'Бустинг', 'Планируемый эксперимент'),
+      model('genre_finetuned', 'Fine-tuned Transformer', 'Эмбеддинги', 'Планируемый эксперимент'),
+    ],
+    reading: [
+      { term: 'Micro-F1 и Macro-F1', text: 'Micro-F1 суммирует все решения по меткам, поэтому его определяют частые жанры. Macro-F1 усредняет F1 по жанрам, и редкий жанр весит столько же, сколько частый. Macro обычно ниже Micro: редкие жанры угадываются хуже.' },
+      { term: 'Hamming loss', text: 'Доля неверно угаданных меток среди всех пар «игра — жанр». Малые значения получаются и потому, что большинство жанров у игры отсутствует, поэтому смотрите на неё вместе с F1.' },
+      { term: 'Редкие жанры шумят', text: 'F1 жанра с малым числом игр в test сильно колеблется. Отдельный столбец — ориентир, а не точная величина.' },
+      { term: 'Только описание', text: 'Модель видит текст описания, а не механики игры. Неполные или маркетинговые описания снижают качество.' },
+    ],
+  },
+  {
+    id: 'retrieval',
+    name: 'Семантический поиск',
+    subtitle: 'Ранжирование · NLP',
+    icon: 'search',
+    primary: 'ndcg_at_k',
+    tiebreak: ['recall_at_k'],
+    keys: ['ndcg_at_k', 'precision_at_k', 'recall_at_k', 'mrr'],
+    gain: 'relative',
+    purpose: 'Подбирает похожие игры по смыслу запроса и описания.',
+    method: 'Качество поиска измеряют на размеченной выборке запросов и релевантных игр при одинаковом K. Работающий индекс сам по себе не означает, что качество поиска измерено.',
+    upcoming: ['ndcg_at_k', 'recall_at_k', 'precision_at_k', 'mrr'],
+    models: [
+      model('retrieval_tfidf', 'TF-IDF · cosine', 'Baseline', 'Лексическое сходство по словам', true),
+      model('retrieval_embeddings', 'Sentence Transformers', 'Эмбеддинги', 'Текущий подход к поиску; оценка ожидается'),
+      model('retrieval_hybrid', 'Hybrid retrieval', 'Гибридные', 'Планируемое сочетание методов'),
+      model('retrieval_reranker', 'Cross-encoder', 'Эмбеддинги', 'Планируемое переранжирование'),
+    ],
+    reading: [
+      { term: 'Одинаковое K', text: 'Метрики вида @K сравнимы только при одном и том же K, то есть при одном размере выдачи.' },
+      { term: 'Нужна разметка', text: 'Без размеченных пар «запрос — релевантная игра» качество поиска посчитать нельзя; субъективное впечатление метрикой не считается.' },
+    ],
+  },
+  {
+    id: 'clustering',
+    name: 'Сегменты игр',
+    subtitle: 'Кластеризация · research',
+    icon: 'cluster',
+    research: true,
+    primary: 'silhouette',
+    tiebreak: ['calinski_harabasz'],
+    keys: ['silhouette', 'davies_bouldin', 'calinski_harabasz'],
+    gain: 'points',
+    purpose: 'Исследовательское направление: группирует игры в сегменты по векторам описаний.',
+    method: 'Метрики кластеризации сравнимы только на одних и тех же играх и признаках, а долю шума нужно учитывать отдельно. Это исследование, а не часть прогноза.',
+    upcoming: ['silhouette', 'davies_bouldin', 'calinski_harabasz'],
+    models: [
+      model('clustering_kmeans', 'K-Means', 'Кластеры', 'Планируемый эксперимент'),
+      model('clustering_gmm', 'Gaussian Mixture', 'Кластеры', 'Планируемый эксперимент'),
+      model('clustering_hdbscan', 'HDBSCAN', 'Кластеры', 'Планируемый эксперимент'),
+    ],
+    reading: [],
+  },
+];
+
+export const TAB_DEFS: { id: TabId; name: string; icon: string }[] = [
+  ...TASKS.map(t => ({ id: t.id as TabId, name: t.name, icon: t.icon })),
+  { id: 'market', name: 'Аналитика рынка', icon: 'market' },
+  { id: 'data', name: 'Данные и Spark', icon: 'data' },
+];
+
+export const isTabId = (v: string | null): v is TabId => !!v && TAB_DEFS.some(t => t.id === v);
+export const taskById = (id: string): TaskDef | undefined => TASKS.find(t => t.id === (id as TaskId));
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\TaskTabs.tsx
+### SIZE: 2087 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useEffect } from 'react';
+import type { KeyboardEvent } from 'react';
+import { Icon, Indicator, reducedMotion, useIndicator } from '../../components/ui';
+import { StatusBadge } from './parts';
+import { TAB_DEFS } from './tasks';
+import type { TabId, TaskStatus } from './types';
+
+/** Horizontal task tabs: a sliding thumb, roving focus, and a scrollable strip on narrow screens. */
+export default function TaskTabs({ active, onChange, statuses }: { active: TabId; onChange: (id: TabId) => void; statuses: Partial<Record<TabId, TaskStatus>> }) {
+  const { ref, box } = useIndicator<HTMLDivElement>(active, '[aria-selected=true]');
+
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  }, [active, ref]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const i = TAB_DEFS.findIndex(t => t.id === active);
+    const last = TAB_DEFS.length - 1;
+    const next = e.key === 'ArrowRight' ? (i === last ? 0 : i + 1) : e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? last : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    const id = TAB_DEFS[next].id;
+    onChange(id);
+    requestAnimationFrame(() => document.getElementById(`ml-tab-${id}`)?.focus());
+  };
+
+  return (
+    <div ref={ref} className="ml-tabs" role="tablist" aria-label="Задачи и разделы отчёта" onKeyDown={onKeyDown}>
+      <Indicator box={box} className="ml-tab-thumb" />
+      {TAB_DEFS.map(t => {
+        const status = statuses[t.id];
+        return (
+          <button key={t.id} id={`ml-tab-${t.id}`} type="button" role="tab" className="ml-tab" aria-selected={active === t.id} aria-controls="ml-panel" tabIndex={active === t.id ? 0 : -1} onClick={() => onChange(t.id)}>
+            <Icon name={t.icon} size={18} />
+            <span className="ml-tab-text"><b>{t.name}</b>{status && <StatusBadge status={status} />}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\TaskView.tsx
+### SIZE: 2004 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { useMemo, useState } from 'react';
+import Diagnostics from './Diagnostics';
+import EmptyTask from './EmptyTask';
+import MetricCards from './MetricCards';
+import ModelTable from './ModelTable';
+import ReadingGuide from './ReadingGuide';
+import ShapPanel from './ShapPanel';
+import SplitBar from './SplitBar';
+import TaskCharts from './TaskCharts';
+import VerdictCard from './VerdictCard';
+import { asRec, discoverModels, splitFor, taskStatus } from './logic';
+import { buildVerdict } from './verdict';
+import type { Metrics, TaskDef } from './types';
+
+export default function TaskView({ task, metrics, shap }: { task: TaskDef; metrics: Metrics; shap?: Record<string, boolean> }) {
+  const models = useMemo(() => discoverModels(task, metrics), [task, metrics]);
+  const verdict = useMemo(() => buildVerdict(task, metrics, models), [task, metrics, models]);
+  const [picked, setPicked] = useState('');
+
+  if (!verdict) return <EmptyTask task={task} status={taskStatus(task, metrics)} />;
+
+  const selected = models.find(r => r.id === picked) ?? verdict.best;
+  const { split, shared } = splitFor(task, metrics, selected.id);
+  const showShap = (task.id === 'hit' && ['hit_calibrated', 'hit_uncalibrated'].includes(selected.id) && shap?.hit === true)
+    || (task.id === 'rating' && selected.id === 'rating_model' && shap?.rating === true);
+
+  return (
+    <div className="ml-body" key={task.id}>
+      <VerdictCard task={task} verdict={verdict} />
+      <MetricCards task={task} metrics={metrics} models={models} selected={selected} baseline={verdict.baseline} />
+      <ModelTable task={task} metrics={metrics} models={models} selectedId={selected.id} onSelect={setPicked} />
+      <TaskCharts task={task} metrics={metrics} models={models} />
+      <Diagnostics entry={asRec(metrics[selected.id])} taskId={task.id} />
+      {showShap && <ShapPanel task={task.id === 'hit' ? 'hit' : 'rating'} />}
+      <ReadingGuide task={task} />
+      <SplitBar split={split} shared={shared} />
+    </div>
+  );
+}
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\types.ts
+### SIZE: 1733 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+export type Rec = Record<string, unknown>;
+export type Metrics = Record<string, Rec>;
+export type Report = { metrics?: Metrics; shap?: Record<string, boolean>; [key: string]: unknown };
+
+export type TaskId = 'hit' | 'rating' | 'genre' | 'retrieval' | 'clustering';
+export type TabId = TaskId | 'market' | 'data';
+
+export type ModelDef = { id: string; name: string; family: string; description: string; baseline?: boolean };
+
+/** How the improvement over the baseline is expressed: a multiple, a relative change, or percentage points. */
+export type GainKind = 'ratio' | 'relative' | 'points';
+
+export type ReadingItem = { term: string; text: string };
+
+export type TaskDef = {
+  id: TaskId;
+  name: string;
+  subtitle: string;
+  icon: string;
+  /** Research directions are labelled so in the tab strip. */
+  research?: boolean;
+  primary: string;
+  /** Metrics that break a tie on the primary one, in order. */
+  tiebreak: string[];
+  keys: string[];
+  gain: GainKind;
+  models: ModelDef[];
+  purpose: string;
+  method: string;
+  /** Metrics promised for the empty state. */
+  upcoming: string[];
+  reading: ReadingItem[];
+};
+
+export type TaskStatus = 'published' | 'research' | 'none';
+
+export type Tone = 'good' | 'bad' | 'flat';
+
+export type TrustItem = { tone: 'good' | 'warn' | 'info'; text: string };
+
+export type Gain = { display: string; caption: string; tone: Tone; value: number };
+
+export type Verdict = {
+  best: ModelDef;
+  bestValue: number;
+  baseline?: ModelDef;
+  baselineValue?: number;
+  /** Strongest non-baseline model: the one compared with the baseline. */
+  challenger?: ModelDef;
+  challengerValue?: number;
+  gain?: Gain;
+  headline: string;
+  support?: string;
+  tieNote?: string;
+  trust: TrustItem[];
+};
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\verdict.ts
+### SIZE: 8472 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { fmt, fmtPct, fmtSigned, isNum, timesPhrase } from './format';
+import { fmtMetric, metricInfo, metricName } from './metricsDictionary';
+import { asRec, compareValues, deltaTone, metricValue, rankModels } from './logic';
+import type { Gain, Metrics, ModelDef, TaskDef, TrustItem, Verdict } from './types';
+
+const MINUS = '\u2212';
+
+/** Improvement of `value` over `base` in the way the task prefers to express it. */
+export function computeGain(task: TaskDef, key: string, base: number, value: number): Gain | undefined {
+  const lower = metricInfo(key).lower;
+  const tone = deltaTone(value - base, lower);
+  if (task.gain === 'ratio' && base > 0) {
+    const r = value / base;
+    return { value: r, tone, display: `\u00d7${fmt(r, 1)}`, caption: 'к baseline' };
+  }
+  if (task.gain === 'relative' && base !== 0) {
+    const rel = (value - base) / Math.abs(base);
+    const sign = rel > 0 ? '+' : rel < 0 ? MINUS : '';
+    return { value: rel, tone, display: `${sign}${fmt(Math.abs(rel) * 100, 1)}%`, caption: lower ? 'ошибки к baseline' : 'к baseline' };
+  }
+  const pts = (value - base) * 100;
+  return { value: pts, tone, display: `${fmtSigned(pts, 1)}${'\u00a0'}п.п.`, caption: 'к baseline' };
+}
+
+function tieNote(task: TaskDef, m: Metrics, ranked: ModelDef[]): string | undefined {
+  const [a, b] = ranked;
+  if (!a || !b) return undefined;
+  const pa = metricValue(m, a.id, task.primary), pb = metricValue(m, b.id, task.primary);
+  if (pa === undefined || pb === undefined || compareValues(pa, pb, metricInfo(task.primary).lower) !== 0) return undefined;
+  const key = task.tiebreak.find(k => compareValues(metricValue(m, a.id, k), metricValue(m, b.id, k), metricInfo(k).lower) !== 0);
+  return key
+    ? `${metricName(task.primary)} у «${a.name}» и «${b.name}» совпадает, поэтому победитель выбран по ${metricName(key)}.`
+    : `${metricName(task.primary)} у «${a.name}» и «${b.name}» совпадает.`;
+}
+
+/** Strengths and cautions that can be stated from the numbers alone. */
+function trustItems(task: TaskDef, m: Metrics, best: ModelDef, baseline: ModelDef | undefined): TrustItem[] {
+  const v = (k: string) => metricValue(m, best.id, k);
+  const b = (k: string) => (baseline ? metricValue(m, baseline.id, k) : undefined);
+  const out: TrustItem[] = [];
+  if (task.id === 'hit') {
+    const roc = v('roc_auc');
+    if (roc !== undefined) out.push({ tone: 'good', text: `В ${fmtPct(roc, 1)} пар «хит и не хит» модель ставит хит выше (ROC-AUC ${fmt(roc, 3)}).` });
+    const br = v('brier'), bb = b('brier');
+    if (br !== undefined && bb !== undefined && bb > 0) {
+      const rel = (bb - br) / bb;
+      out.push(rel > 0
+        ? { tone: 'good', text: `Вероятности точнее baseline: Brier ${fmt(br, 4)} против ${fmt(bb, 4)}, ошибка ниже на ${fmt(rel * 100, 1)}%.` }
+        : { tone: 'warn', text: `Вероятности не точнее baseline: Brier ${fmt(br, 4)} против ${fmt(bb, 4)}.` });
+    }
+    const f1 = v('f1');
+    if (f1 !== undefined) out.push({ tone: 'warn', text: `F1 при выбранном пороге — ${fmt(f1, 3)}${b('f1') !== undefined ? ` (у baseline ${fmt(b('f1'), 3)})` : ''}: жёсткое решение «хит или нет» остаётся неточным, опирайтесь на вероятность и место в списке.` });
+    const prev = asRec(asRec(m.hit_distribution)).train_prevalence;
+    if (isNum(prev)) out.push({ tone: 'info', text: `Хиты редки (${fmtPct(prev, 1)} в обучающей выборке), поэтому среди высоких оценок всегда много ложных срабатываний.` });
+  } else if (task.id === 'rating') {
+    const r2 = v('r2');
+    if (r2 !== undefined) out.push(r2 > 0
+      ? { tone: 'warn', text: `R² ${fmt(r2, 3)}: модель объясняет около ${fmtPct(r2, 0)} разброса рейтингов, остальное остаётся необъяснённым.` }
+      : { tone: 'warn', text: `R² ${fmt(r2, 3)}: модель не лучше среднего значения.` });
+    const rm = v('rmse'), rb = b('rmse');
+    if (rm !== undefined && rb !== undefined) out.push({ tone: rm < rb ? 'good' : 'warn', text: `RMSE ${fmt(rm, 4)} против ${fmt(rb, 4)} у baseline${rm < rb ? ': крупные промахи тоже реже' : ''}.` });
+    out.push({ tone: 'info', text: 'Рейтинг Вилсона — осторожная оценка, а не доля положительных отзывов.' });
+  } else if (task.id === 'genre') {
+    const mi = v('micro_f1'), ma = v('macro_f1');
+    if (mi !== undefined && ma !== undefined && ma < mi) out.push({ tone: 'warn', text: `Macro-F1 ${fmt(ma, 3)} заметно ниже Micro-F1 ${fmt(mi, 3)}: редкие жанры угадываются хуже частых.` });
+    const hl = v('hamming_loss');
+    if (hl !== undefined) out.push({ tone: 'info', text: `Неверно угадано ${fmtPct(hl, 1)} жанровых меток (Hamming loss).` });
+  }
+  return out.slice(0, 3);
+}
+
+export function buildVerdict(task: TaskDef, m: Metrics, models: ModelDef[]): Verdict | undefined {
+  const ranked = rankModels(task, m, models);
+  const best = ranked[0];
+  if (!best) return undefined;
+  const key = task.primary;
+  const name = metricName(key);
+  const bestValue = metricValue(m, best.id, key)!;
+  const baseline = models.find(r => r.baseline && metricValue(m, r.id, key) !== undefined);
+  const baselineValue = baseline ? metricValue(m, baseline.id, key) : undefined;
+  const challenger = ranked.find(r => !r.baseline);
+  const challengerValue = challenger ? metricValue(m, challenger.id, key) : undefined;
+  const gain = baselineValue !== undefined && challengerValue !== undefined ? computeGain(task, key, baselineValue, challengerValue) : undefined;
+  const trust = trustItems(task, m, best, baseline);
+
+  let headline = `Лучший результат по ${name} — у модели «${best.name}»: ${fmtMetric(key, bestValue)}.`;
+  let support: string | undefined;
+
+  if (!baseline) {
+    support = 'Отчёта baseline нет, поэтому сравнение с точкой отсчёта не показано.';
+  } else if (baseline.id === best.id) {
+    headline = `Базовая модель «${baseline.name}» остаётся лучшей по ${name}: усложнение не дало выигрыша по основной метрике.`;
+    const wins = ranked
+      .filter(r => !r.baseline)
+      .flatMap(r => task.keys
+        .filter(k => metricValue(m, r.id, k) !== undefined && metricValue(m, baseline.id, k) !== undefined && k !== key && k !== 'train_seconds')
+        .filter(k => compareValues(metricValue(m, r.id, k), metricValue(m, baseline.id, k), metricInfo(k).lower) < 0)
+        .map(k => ({ r, k })));
+    if (wins.length) {
+      const w = wins[0];
+      support = `«${w.r.name}» лучше по ${metricName(w.k)}: ${fmtMetric(w.k, metricValue(m, w.r.id, w.k))} против ${fmtMetric(w.k, metricValue(m, baseline.id, w.k))}.${w.k === 'macro_f1' ? ' Это значит, что на редких жанрах она справляется лучше.' : ''}`;
+    }
+  } else if (gain) {
+    const lower = metricInfo(key).lower;
+    const better = gain.tone === 'good';
+    if (task.id === 'hit' && task.gain === 'ratio' && better) {
+      headline = `Модель находит хиты ${timesPhrase(gain.value)} лучше случайного угадывания.`;
+    } else if (task.id === 'rating' && better) {
+      headline = `Модель ошибается в рейтинге в среднем на ${fmt(bestValue, 3)} по шкале от 0 до 1, на ${fmt(Math.abs(gain.value) * 100, 1)}% меньше, чем baseline.`;
+    } else if (better) {
+      headline = `«${best.name}» лучше baseline по ${name} на ${gain.display}.`;
+    } else {
+      headline = `По ${name} модель не лучше baseline.`;
+    }
+    support = `${name} ${fmtMetric(key, bestValue)} против ${fmtMetric(key, baselineValue)} у baseline${metricInfo(key).unit01 && !lower ? '; идеальное значение — 1' : ''}.`;
+  }
+  return { best, bestValue, baseline, baselineValue, challenger, challengerValue, gain, headline, support, tieNote: tieNote(task, m, ranked), trust };
+}
+
+
+
+════════════════════════════════════════════════════════════════════════
+### FILE: src\pages\ml\VerdictCard.tsx
+### SIZE: 3687 B   MODIFIED: 2026-12-18 23:05:21
+════════════════════════════════════════════════════════════════════════
+
+import { directionArrow, directionText, fmtMetric, metricInfo, metricName } from './metricsDictionary';
+import { Mark, StatusBadge, toneWord } from './parts';
+import type { TaskDef, Verdict } from './types';
+
+type BarRow = { name: string; value: number; baseline: boolean };
+
+function Bars({ rows, metricKey }: { rows: BarRow[]; metricKey: string }) {
+  const info = metricInfo(metricKey);
+  const domain = info.unit01 ? 1 : Math.max(...rows.map(r => Math.abs(r.value))) * 1.15 || 1;
+  return (
+    <div className="ml-bars" role="group" aria-label={`${info.name} на одной шкале`}>
+      {rows.map(r => (
+        <div className="ml-bar-row" key={r.name}>
+          <span className="ml-bar-name">{r.name}</span>
+          <div className="ml-bar-track" role="img" aria-label={`${r.name}: ${fmtMetric(metricKey, r.value)}`}>
+            <i className={r.baseline ? 'base' : ''} style={{ width: `${Math.min(100, Math.max(0, (r.value / domain) * 100))}%` }} />
+          </div>
+          <b className="ml-bar-val">{fmtMetric(metricKey, r.value)}</b>
+        </div>
+      ))}
+      {info.unit01 && (
+        <div className="ml-bar-axis" aria-hidden="true">
+          <span>{info.lower ? '0, идеал' : '0'}</span>
+          <span>{info.lower ? '1' : '1, идеал'}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function VerdictCard({ task, verdict }: { task: TaskDef; verdict: Verdict }) {
+  const { best, bestValue, baseline, baselineValue, challenger, challengerValue, gain } = verdict;
+  const key = task.primary;
+  const rows: BarRow[] = [];
+  if (baseline && baselineValue !== undefined) rows.push({ name: baseline.name, value: baselineValue, baseline: true });
+  const other = challenger && challengerValue !== undefined ? { m: challenger, v: challengerValue } : baseline?.id !== best.id ? { m: best, v: bestValue } : undefined;
+  if (other) rows.push({ name: other.m.name, value: other.v, baseline: false });
+  if (!rows.length) rows.push({ name: best.name, value: bestValue, baseline: !!best.baseline });
+
+  return (
+    <section className="ml-panel ml-verdict" aria-labelledby="ml-verdict-title">
+      <div className="ml-verdict-main">
+        <div className="ml-tags">
+          <span className="ml-chip">{task.subtitle}</span>
+          <StatusBadge status="published" />
+          {best.baseline && <span className="ml-chip">точка отсчёта</span>}
+        </div>
+        <h2 id="ml-verdict-title">{best.name}</h2>
+        <p className="ml-verdict-sub">Лучшая по {metricName(key)} на test, семейство «{best.family}».</p>
+        <p className="ml-headline">{verdict.headline}</p>
+        {verdict.support && <p className="ml-support">{verdict.support}</p>}
+        {verdict.tieNote && <p className="ml-support">{verdict.tieNote}</p>}
+        {verdict.trust.length > 0 && (
+          <ul className="ml-trust" role="list">
+            {verdict.trust.map((t, i) => (
+              <li key={i}><Mark tone={t.tone} /><span><span className="sr-only">{toneWord[t.tone]}: </span>{t.text}</span></li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div className="ml-verdict-scale">
+        <div className="ml-score">
+          <strong>{fmtMetric(key, bestValue)}</strong>
+          <span>{metricName(key)}, {directionArrow(key)} {directionText(key)}</span>
+        </div>
+        <Bars rows={rows} metricKey={key} />
+        {gain && (
+          <div className={`ml-gain ${gain.tone}`}>
+            <strong>{gain.display}</strong>
+            <span>{gain.caption}{challenger && challenger.id !== best.id ? `: «${challenger.name}»` : ''}</span>
+          </div>
+        )}
+      </div>
+    </section>
+  );
 }
 

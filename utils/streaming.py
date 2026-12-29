@@ -45,11 +45,14 @@ def spark_session(name):
     from pyspark.sql import SparkSession
     scratch = ROOT/'spark-state/notebook-tmp'
     scratch.mkdir(parents=True, exist_ok=True)
-    return (SparkSession.builder.master(os.getenv('SPARK_MASTER','local[4]')).appName(name)
+    session = (SparkSession.builder.master(os.getenv('SPARK_MASTER','local[4]')).appName(name)
             .config('spark.local.dir',str(scratch)).config('spark.sql.session.timeZone','UTC')
             .config('spark.sql.ansi.enabled','false').config('spark.sql.legacy.timeParserPolicy','CORRECTED')
             .config('spark.sql.shuffle.partitions',os.getenv('SPARK_SHUFFLE_PARTITIONS','32'))
             .config('spark.ui.showConsoleProgress','false').getOrCreate())
+    from utils.telemetry import spark_session as record_spark
+    record_spark(session)
+    return session
 
 
 def q(name):

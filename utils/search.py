@@ -16,6 +16,8 @@ def build():
     ch.command('DROP TABLE IF EXISTS marts.embeddings_stage'); ch.command('CREATE TABLE marts.embeddings_stage AS marts.embeddings')
     from utils.streaming import guard
     if df.empty: raise ValueError("Empty catalog")
+    from utils import telemetry
+    telemetry.rows(len(df),'игр в индексе')
     for start in range(0,len(df),256):
         guard()
         b=df.iloc[start:start+256]; vectors=enc.encode(b.description.tolist(),normalize_embeddings=True)

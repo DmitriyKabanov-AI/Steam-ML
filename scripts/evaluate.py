@@ -2,6 +2,9 @@
 import json
 from utils.common import REPORT
 
+from utils import telemetry
+
+@telemetry.measured('evaluate','Формирование отчёта метрик','storage')
 def main():
     m=json.loads((REPORT/'metrics.json').read_text()); lines=['# Measured metrics','', '| Model | Metric | Value |','|---|---|---:|']
     for name,values in m.items():

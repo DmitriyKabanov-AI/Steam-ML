@@ -47,7 +47,22 @@ def similar(app_id:int,k:int=Query(10,ge=1,le=50)):
     if not rows: raise HTTPException(404,'Game not indexed')
     return list(run(ch,rows[0][0],k,app_id))
 @app.get('/lookup')
-def lookup(q:str): return list(client().query('SELECT app_id,name FROM marts.embeddings WHERE positionCaseInsensitiveUTF8(name,{q:String})>0 LIMIT 20',parameters={'q':q}).named_results())
+def lookup(q:str):
+    ch=client()
+    try:
+        return list(ch.query('SELECT app_id,name,genres,release_date FROM marts.embeddings WHERE positionCaseInsensitiveUTF8(name,{q:String})>0 LIMIT 20',parameters={'q':q}).named_results())
+    finally:
+        ch.close()
+
+@app.get('/dashboard/search-bounds')
+def dashboard_search_bounds():
+    # The searchable catalog includes releases outside the mature training cohort.
+    ch=client()
+    try:
+        n, first, last = ch.query('SELECT count(), min(toYear(release_date)), max(toYear(release_date)) FROM marts.embeddings').result_rows[0]
+        return {'min_year': int(first) if n else None, 'max_year': int(last) if n else None}
+    finally:
+        ch.close()
 @app.get('/trends')
 def trends(): return list(client().query('SELECT * FROM marts.genre_year ORDER BY year DESC,releases DESC LIMIT 100').named_results())
 @app.get('/developers')

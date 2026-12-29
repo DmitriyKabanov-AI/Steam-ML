@@ -196,6 +196,9 @@ def scan_member(s, archive, info, remote, dataset, release, games_revision):
     finally: remote.callback=old_callback
 
 
+from utils import telemetry
+
+@telemetry.measured('source_scan','Сканирование и профилирование источников','source')
 def main():
     c=config()
     if c['review_dataset']!=PRIMARY: raise ValueError('Primary training source must be kieranpoc/steam-reviews; other sources are profiled separately.')
@@ -219,6 +222,7 @@ def main():
                     for info in infos: results.append(scan_member(s,archive,info,remote,dataset,release,games['games_revision']))
         primary=next(p for p in results if p['identity']['dataset']==PRIMARY and p['identity']['member']==PRIMARY_MEMBER)
         profile={'games':game_profile,'games_dates':game_profile['dates'],'reviews':{'rows':primary['rows'],'schema':primary['identity']['columns'],'null_counts':primary['null_counts']},'review_dates':{'min':primary['review_stats']['min'],'max':primary['review_stats']['max']},'members':results,'scope':'Every CSV member of both sources; only main unfiltered CSV used for labels; totals across sources are not unique reviews. Empty CSV fields counted as null; all source columns read as strings.'}
+        telemetry.rows(sum(x['rows'] for x in results),'строк профиля (включая ранее сохранённые; с пересечениями)')
         atomic_json(REPORT/'profile.json',profile)
         atomic_json(MANIFEST,{**games,'review_dataset':PRIMARY,'main_key':primary['key'],'members':[{'identity':r['identity'],'key':r['key'],'rows':r['rows'],'chunks':r['chunks']} for r in results],'complete':True})
         print(f'PHASE: All CSV members verified. Primary rows: {primary["rows"]:,}; all source rows (including overlap): {sum(x["rows"] for x in results):,}',flush=True)

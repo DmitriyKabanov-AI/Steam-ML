@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from utils.common import ROOT, CORE, RAW, ART, REPORT, client, config
+from utils import telemetry
 from utils.notebook_workflow import _lock, serving_check
 from utils.streaming import guard, MIB, GIB, atomic_json
 from utils.steam_api import SteamReviews, SteamUnavailable, SteamEmptyResponse, SteamDataMismatch, timestamp
@@ -199,7 +200,17 @@ def research_config(w):
     return c
 
 
+def _telemetry_id(w):
+    return 'steam-' + w.name
+
 def features(w):
+    if (w/'promotion.json').exists(): raise RuntimeError('Publication journal exists')
+    with telemetry.scope(w/'compute-telemetry.json', _telemetry_id(w), 'features'):
+        telemetry.reset(w/'compute-telemetry.json', _telemetry_id(w), ('features','train','stage'))
+        with telemetry.measure('features','Обновлённые метки и временные признаки','spark'):
+            return _features(w)
+
+def _features(w):
     """Spark builds updated labels and point-in-time features without reading raw reviews."""
     import pandas as pd
     from pyspark.sql import functions as F, types as T
@@ -241,6 +252,8 @@ def features(w):
         summary=f.agg(F.count('*').alias('labeled_games'),F.sum('n_reviews').alias('label_reviews'),F.avg('hit').alias('hit_share'),F.sum(F.col('rating').isNotNull().cast('int')).alias('rating_labels')).first().asDict()
         summary.update(catalog_games=cat.filter(eligible).count(),review_snapshot=m['asof'],complete_review_coverage=False,horizon_days=HORIZON,mode='full',train_end=c['train_end'],valid_end=c['valid_end'])
         summary['unknown_label_games']=summary['catalog_games']-summary['labeled_games']
+        telemetry.rows(summary['labeled_games'],'игр с метками')
+        telemetry.data_counts(m['catalog_games'],summary['labeled_games'],'Игры полного каталога → игры с метками; после фильтров зрелости и покрытия')
         # Scope of the observed Steam counts, not a row-by-row scan or lifetime totals.
         annual=q.assign(year=q.release_date.str[:4]).groupby('year').agg(games=('app_id','size'),observed_games=('n_reviews','count'),review_count=('n_reviews','sum'),positive_count=('n_positive','sum')).reset_index().to_dict('records')
         r={'asof':m['asof'],'metadata_revision':m['metadata_revision'],'queried_games':len(q),'observed_games':int(q.n_reviews.notna().sum()),'unavailable_games':int(q.n_reviews.isna().sum()),'unavailable_apps':[{'app_id':int(r.app_id),'error':r.error} for r in q[q.n_reviews.isna()].itertuples(index=False)],'observed_window_reviews':int(q.n_reviews.sum()),'observed_window_positive':int(q.n_positive.sum()),'zero_review_games':int((q.n_reviews==0).sum()),'annual':annual,'full_rescan':m['full_rescan'],'train_end':c['train_end'],'valid_end':c['valid_end'],'observed_from':str(q.observed_at.min()),'observed_to':str(q.observed_at.max()),'method':'Steam total_matching: all/positive/negative, observed public reviews in first 90 days or shorter partial window; historical votes/deletions can change.'}
@@ -253,6 +266,13 @@ def features(w):
 
 
 def train(w):
+    if (w/'promotion.json').exists(): raise RuntimeError('Publication journal exists')
+    if not (w/'reports/steam_update.json').exists(): raise RuntimeError('Build features first')
+    with telemetry.scope(w/'compute-telemetry.json', _telemetry_id(w), 'train'):
+        telemetry.reset(w/'compute-telemetry.json', _telemetry_id(w), ('train','stage'))
+        return _train(w)
+
+def _train(w):
     """Reuse exact existing ML implementations with isolated paths and a fixed configuration."""
     from scripts import train as t, evaluate
     from utils.matrix import matrix, FEATURES
@@ -262,29 +282,30 @@ def train(w):
     for name in ('trained.json','staged.json'): (w/name).unlink(missing_ok=True)
     c=research_config(w); t.CORE=w/'processed'; t.ART=w/'artifacts'; t.REPORT=w/'reports'; t.STAGING=t.ART/'training'; t.config=lambda:c.copy()
     evaluate.REPORT=t.REPORT
-    tr,va,te=t._splits(c)
-    for name,df in [('train',tr),('valid',va),('test',te)]:
-        print(f'{name}: {len(df):,} games; hits {int(df.hit.sum()):,}',flush=True)
-        if len(df)<2 or df.hit.nunique()<2: raise ValueError(f'Insufficient labeled classes in {name}')
-        if list(matrix(df.head(1)).columns)!=FEATURES: raise ValueError('Feature allowlist mismatch')
-    # Audit actual point-in-time historical features on a deterministic sample.
-    import numpy as np
-    from utils.matrix import GROUPS
-    history=pd.read_parquet(t.CORE/'history_games',columns=['release_date','label_available','developers','publishers','genres','rating','hit'])
-    history.release_date=pd.to_datetime(history.release_date); history.label_available=pd.to_datetime(history.label_available)
-    for key in GROUPS:
-        sets=history[key].fillna('').map(lambda x:set(v.strip().lower() for v in x.split(',') if v.strip()))
-        for r in pd.concat([tr.head(5),va.head(5),te.head(5)]).itertuples(index=False):
-            vals=[]
-            value=getattr(r,key)
-            if pd.isna(value): continue
-            for entity in set(v.strip().lower() for v in str(value).split(',') if v.strip()):
-                prior=history[(history.release_date<r.release_date)&sets.map(lambda x:entity in x)]; known=prior[prior.label_available<r.release_date]
-                vals.append([len(prior),known.rating.mean(),known.hit.mean(),(r.release_date-prior.release_date.max()).days if len(prior) else np.nan,(prior.release_date>=r.release_date-pd.Timedelta(days=365)).sum()])
-            if not vals: continue
-            for i,suffix in enumerate(('past','mean_rating','hit_rate','days_since','recent')):
-                expected=pd.Series([v[i] for v in vals],dtype=float).mean(); actual=getattr(r,f'{key}_{suffix}')
-                if not np.isclose(float(actual) if pd.notna(actual) else np.nan,expected,equal_nan=True): raise ValueError(f'History mismatch {key}_{suffix}')
+    with telemetry.measure('audit','Проверка временных выборок и истории','ml'):
+        tr,va,te=t._splits(c)
+        for name,df in [('train',tr),('valid',va),('test',te)]:
+            print(f'{name}: {len(df):,} games; hits {int(df.hit.sum()):,}',flush=True)
+            if len(df)<2 or df.hit.nunique()<2: raise ValueError(f'Insufficient labeled classes in {name}')
+            if list(matrix(df.head(1)).columns)!=FEATURES: raise ValueError('Feature allowlist mismatch')
+        # Audit actual point-in-time historical features on a deterministic sample.
+        import numpy as np
+        from utils.matrix import GROUPS
+        history=pd.read_parquet(t.CORE/'history_games',columns=['release_date','label_available','developers','publishers','genres','rating','hit'])
+        history.release_date=pd.to_datetime(history.release_date); history.label_available=pd.to_datetime(history.label_available)
+        for key in GROUPS:
+            sets=history[key].fillna('').map(lambda x:set(v.strip().lower() for v in x.split(',') if v.strip()))
+            for r in pd.concat([tr.head(5),va.head(5),te.head(5)]).itertuples(index=False):
+                vals=[]
+                value=getattr(r,key)
+                if pd.isna(value): continue
+                for entity in set(v.strip().lower() for v in str(value).split(',') if v.strip()):
+                    prior=history[(history.release_date<r.release_date)&sets.map(lambda x:entity in x)]; known=prior[prior.label_available<r.release_date]
+                    vals.append([len(prior),known.rating.mean(),known.hit.mean(),(r.release_date-prior.release_date.max()).days if len(prior) else np.nan,(prior.release_date>=r.release_date-pd.Timedelta(days=365)).sum()])
+                if not vals: continue
+                for i,suffix in enumerate(('past','mean_rating','hit_rate','days_since','recent')):
+                    expected=pd.Series([v[i] for v in vals],dtype=float).mean(); actual=getattr(r,f'{key}_{suffix}')
+                    if not np.isclose(float(actual) if pd.notna(actual) else np.nan,expected,equal_nan=True): raise ValueError(f'History mismatch {key}_{suffix}')
     for task,fn in [('genres',t.train_genres),('hit',t.train_hit),('rating',t.train_rating)]:
         guard(512*MIB)
         # Do not mix tasks from different feature builds; features writes a fresh generation marker.
@@ -294,6 +315,16 @@ def train(w):
 
 
 def stage(w):
+    if (w/'promotion.json').exists(): raise RuntimeError('Promotion journal exists; do not overwrite rollback tables')
+    if not (w/'trained.json').exists(): raise RuntimeError('Train the candidate first')
+    with telemetry.scope(w/'compute-telemetry.json', _telemetry_id(w), 'stage'):
+        telemetry.reset(w/'compute-telemetry.json', _telemetry_id(w), ('stage',))
+        with telemetry.measure('stage','Загрузка витрин и построение индекса','storage'):
+            result = _stage(w)
+        telemetry.publish(w/'reports/metrics.json', w/'compute-telemetry.json', _telemetry_id(w), ('features','train','stage'))
+        return result
+
+def _stage(w):
     """Build candidate serving tables without changing the active dashboard."""
     import pandas as pd
     import pyarrow.dataset as ds
@@ -334,6 +365,7 @@ def stage(w):
             if not (art/f).exists(): raise RuntimeError(f'Candidate artifact missing: {f}')
         for f in REPORT_FILES:
             if not (report/f).is_file(): raise RuntimeError(f'Candidate report missing: {f}')
+        telemetry.rows(total,'игр в индексе')
         atomic_json(w/'staged.json',{'games':games,'indexed_games':total,'at':now()})
         print(f'Candidate ready: {games:,} labeled games; {total:,} indexed games. Live data unchanged.')
     finally: ch.close()
