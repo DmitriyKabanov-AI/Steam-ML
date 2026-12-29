@@ -20,6 +20,7 @@ Run: uvicorn scripts.api:app --host 0.0.0.0 --port 8000
 
 from __future__ import annotations
 
+import calendar
 import json
 import math
 import traceback
@@ -38,7 +39,7 @@ from pydantic import BaseModel, Field
 from utils.analytics.api import attach
 from utils.analytics.core import FEATURES, matrix
 from utils.common import ART, REPORT, ROOT, client, config
-from utils.search import encoder, search as vector_search
+from utils.search import encoder, examples as catalog_examples, lookup_query, search as vector_search
 
 FRONTEND = ROOT / "frontend"
 BUNDLE = ART / "bundle.joblib"
@@ -158,24 +159,81 @@ def predict(body: PredictIn) -> dict[str, Any]:
 # --- vector search ----------------------------------------------------------
 
 
+def _expand_bound(key: str | None, is_start: bool) -> date | None:
+    """YearPicker range keys: 'YYYY' | 'YYYY-MM' | 'YYYY-MM-DD' -> inclusive Date bound."""
+    if not key:
+        return None
+    parts = str(key).split("-")
+    try:
+        if len(parts) == 1:
+            y = int(parts[0])
+            return date(y, 1, 1) if is_start else date(y, 12, 31)
+        if len(parts) == 2:
+            y, m = int(parts[0]), int(parts[1])
+            return date(y, m, 1) if is_start else date(y, m, calendar.monthrange(y, m)[1])
+        return date.fromisoformat(str(key))
+    except ValueError:
+        return None
+
+
+def _min_sim(value: str | None) -> float | None:
+    """Accepts '0.2' or percent '20'."""
+    if value in (None, ""):
+        return None
+    v = float(value)
+    return v / 100.0 if v > 1 else v
+
+
 @app.get("/search")
-def search_games(q: str = Query(..., min_length=1), k: int = Query(10, ge=1, le=100)) -> list[dict[str, Any]]:
+def search_games(
+    q: str = Query(..., min_length=1),
+    k: int = Query(10, ge=1, le=100),
+    from_: str | None = Query(None, alias="from"),
+    to: str | None = Query(None),
+    genres: str | None = Query(None),
+    min_similarity: str | None = Query(None),
+) -> list[dict[str, Any]]:
     vec = encoder().encode([q], normalize_embeddings=True)[0]
-    return list(vector_search(client(), vec, k=k))
+    return list(
+        vector_search(
+            client(),
+            vec,
+            k=k,
+            date_from=_expand_bound(from_, True),
+            date_to=_expand_bound(to, False),
+            genres=genres,
+            min_similarity=_min_sim(min_similarity),
+        )
+    )
 
 
 @app.get("/lookup")
-def lookup(q: str = Query(..., min_length=1), k: int = Query(10, ge=1, le=100)) -> list[dict[str, Any]]:
-    return list(client().query(
-        "SELECT app_id, name, genres, release_date FROM marts.embeddings "
-        "WHERE positionCaseInsensitive(name, {q:String}) > 0 "
-        "ORDER BY release_date DESC LIMIT {k:UInt32}",
-        parameters={"q": q, "k": k},
-    ).named_results())
+def lookup(
+    q: str = Query(..., min_length=1),
+    k: int = Query(10, ge=1, le=100),
+    from_: str | None = Query(None, alias="from"),
+    to: str | None = Query(None),
+    genres: str | None = Query(None),
+) -> list[dict[str, Any]]:
+    return lookup_query(
+        client(),
+        q,
+        k=k,
+        date_from=_expand_bound(from_, True),
+        date_to=_expand_bound(to, False),
+        genres=genres,
+    )
 
 
 @app.get("/similar/{app_id}")
-def similar(app_id: int, k: int = Query(10, ge=1, le=100)) -> list[dict[str, Any]]:
+def similar(
+    app_id: int,
+    k: int = Query(10, ge=1, le=100),
+    from_: str | None = Query(None, alias="from"),
+    to: str | None = Query(None),
+    genres: str | None = Query(None),
+    min_similarity: str | None = Query(None),
+) -> list[dict[str, Any]]:
     ch = client()
     rows = ch.query(
         "SELECT embedding FROM marts.embeddings WHERE app_id = {a:UInt64}",
@@ -183,7 +241,43 @@ def similar(app_id: int, k: int = Query(10, ge=1, le=100)) -> list[dict[str, Any
     ).result_rows
     if not rows:
         raise HTTPException(404, "Игра не найдена в поисковом индексе")
-    return list(vector_search(ch, rows[0][0], k=k, exclude=app_id))
+    return list(
+        vector_search(
+            ch,
+            rows[0][0],
+            k=k,
+            exclude=app_id,
+            date_from=_expand_bound(from_, True),
+            date_to=_expand_bound(to, False),
+            genres=genres,
+            min_similarity=_min_sim(min_similarity),
+        )
+    )
+
+
+@app.get("/dashboard/search-examples")
+def search_examples(
+    from_: str | None = Query(None, alias="from"),
+    to: str | None = Query(None),
+    genres: str | None = Query(None),
+    seed: int = Query(0, ge=0),
+    n: int = Query(3, ge=1, le=10),
+) -> dict[str, Any]:
+    """Try-chips for the search page, derived from the currently filtered catalog.
+
+    `seed` changes on every UI refresh click, so the shuffle button gets new examples.
+    """
+    try:
+        return catalog_examples(
+            client(),
+            date_from=_expand_bound(from_, True),
+            date_to=_expand_bound(to, False),
+            genres=genres,
+            seed=seed,
+            n=n,
+        )
+    except Exception as exc:
+        raise HTTPException(503, f"ClickHouse недоступен или запрос не выполнен: {exc}") from exc
 
 
 # --- ClickHouse helpers -----------------------------------------------------

@@ -38,5 +38,86 @@ def build():
     ch.command('DROP TABLE marts.embeddings_stage')
     if old_encoder.exists(): shutil.rmtree(old_encoder)
     ch.close()
-def search(ch, vector, k=10, exclude=0):
-    return ch.query('SELECT app_id,name,genres,release_date,1-cosineDistance(embedding,{v:Array(Float32)}) AS similarity FROM marts.embeddings WHERE app_id != {exclude:UInt64} ORDER BY similarity DESC LIMIT {k:UInt32}',parameters={'v':list(map(float,vector)),'k':k,'exclude':exclude}).named_results()
+
+
+def _genre_list(genres) -> list[str]:
+    """Accepts 'Action, Indie' or ['Action','Indie']; normalized lower-case tags."""
+    if not genres:
+        return []
+    if isinstance(genres, str):
+        genres = genres.split(',')
+    return [str(x).strip().lower() for x in genres if str(x).strip()]
+
+
+def _filters(date_from=None, date_to=None, genres=None, exclude=0):
+    """Parameterized WHERE clauses for marts.embeddings (user input never interpolated)."""
+    clauses = ["app_id != {exclude:UInt64}"]
+    params = {"exclude": exclude}
+    if date_from is not None:
+        clauses.append("release_date >= {date_from:Date}")
+        params["date_from"] = date_from
+    if date_to is not None:
+        clauses.append("release_date <= {date_to:Date}")
+        params["date_to"] = date_to
+    g = _genre_list(genres)
+    if g:
+        clauses.append(
+            "arrayExists(x -> x IN {genres:Array(String)}, "
+            "arrayMap(x -> lower(trim(x)), splitByChar(',', genres)))"
+        )
+        params["genres"] = g
+    return clauses, params
+
+
+def search(ch, vector, k=10, exclude=0, date_from=None, date_to=None, genres=None, min_similarity=None):
+    """Semantic search over marts.embeddings with optional release-date/genre/similarity filters."""
+    clauses, params = _filters(date_from, date_to, genres, exclude)
+    params["v"] = list(map(float, vector))
+    params["k"] = k
+    if min_similarity is not None:
+        clauses.append("(1 - cosineDistance(embedding, {v:Array(Float32)})) >= {min_sim:Float32}")
+        params["min_sim"] = float(min_similarity)
+    sql = (
+        "SELECT app_id, name, genres, release_date, 1-cosineDistance(embedding,{v:Array(Float32)}) AS similarity "
+        "FROM marts.embeddings WHERE " + " AND ".join(clauses) +
+        " ORDER BY similarity DESC LIMIT {k:UInt32}"
+    )
+    return list(ch.query(sql, parameters=params).named_results())
+
+
+def lookup_query(ch, q, k=10, date_from=None, date_to=None, genres=None):
+    """Title lookup with the same optional filters as semantic search."""
+    clauses, params = _filters(date_from, date_to, genres)
+    clauses.append("positionCaseInsensitive(name, {q:String}) > 0")
+    params["q"] = q
+    params["k"] = k
+    sql = (
+        "SELECT app_id, name, genres, release_date FROM marts.embeddings WHERE " + " AND ".join(clauses) +
+        " ORDER BY release_date DESC LIMIT {k:UInt32}"
+    )
+    return list(ch.query(sql, parameters=params).named_results())
+
+
+def examples(ch, date_from=None, date_to=None, genres=None, seed=0, n=3):
+    """Try-chips for the search page, derived from the currently filtered catalog.
+
+    Returns genre-based query templates (top genres inside the selected date/genre
+    range) plus a seeded sample of game names, so the UI refresh button gets new
+    suggestions on every click. `seed` changes -> `cityHash64(name, seed)` reshuffles.
+    """
+    clauses, params = _filters(date_from, date_to, genres)
+    params["seed"] = int(seed)
+    params["n"] = int(n)
+    where = " AND ".join(clauses)
+    games = list(ch.query(
+        "SELECT app_id, name, genres, release_date FROM marts.embeddings WHERE " + where +
+        " ORDER BY cityHash64(name, {seed:UInt64}) LIMIT {n:UInt32}",
+        parameters=params,
+    ).named_results())
+    top = list(ch.query(
+        "SELECT g AS genre, count() AS c FROM (SELECT arrayJoin(arrayMap(x -> lower(trim(x)), splitByChar(',', genres))) AS g "
+        "FROM marts.embeddings WHERE " + where + ") WHERE g != '' GROUP BY genre ORDER BY c DESC LIMIT {n:UInt32}",
+        parameters=params,
+    ).named_results())
+    queries = [f"{str(t['genre']).capitalize()} game with crafting and exploration" for t in top]
+    return {"queries": queries, "names": [g["name"] for g in games], "games": games}
