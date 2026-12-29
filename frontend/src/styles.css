@@ -328,7 +328,7 @@ dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; fo
 .search-field > .spinner { position: absolute; right: 16px }
 .big { width: 100%; font-size: 16px; min-height: 54px; padding: 12px 44px 12px 48px; border-radius: 12px }
 .search-filter-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px }
-.search-filters { display: grid; grid-template-columns: minmax(220px, 1.55fr) minmax(110px, .85fr) minmax(180px, 1.5fr) minmax(135px, 1fr) minmax(85px, .6fr) minmax(110px, .8fr); gap: 10px; align-items: start }
+.search-filters { display: grid; grid-template-columns: minmax(220px, 1.55fr) minmax(180px, 1.5fr) minmax(135px, 1fr) minmax(85px, .6fr) minmax(110px, .8fr); gap: 10px; align-items: start }
 .search-filters > label { display: grid; gap: 6px; font-size: 12px; font-weight: 600 }
 .search-filters > label input, .search-filters > label select { width: 100%; font-weight: 400 }
 .search-tools > small { font-size: 12px }
