@@ -41,9 +41,10 @@
   font-size: 12px;
 }
 
-/* Equal panel height in both modes: short title chips (lookup) must not shrink
-   the empty-search panel below the long description chips (search, 3 chips
-   x 2 lines at 860px width). Adjust if chip font/padding changes. */
+/* Panel height follows the compact title-chips mode (lookup): the long
+   description chips (search) scroll inside a capped area instead of
+   stretching the panel. 68px = 2 rows of 30px chips + 8px gap. */
 .search-empty .try.search-try .try-chips {
-  min-height: 150px;
+  max-height: 68px;
+  overflow-y: auto;
 }
