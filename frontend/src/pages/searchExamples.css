@@ -34,12 +34,15 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A single description chip (search mode shows one) hugs its text:
-   full width only if needed, never truncated — text wraps instead. */
+/* A single description chip (search mode shows one) never stretches past
+   the row and never truncates: it hugs the text when it fits, otherwise it
+   takes the full row width and the text wraps down inside the chip. */
 .search-try .try-chips:has(> .chip:only-child) .chip {
   flex: 0 1 auto;
+  width: fit-content;
   max-width: 100%;
   white-space: normal;
+  overflow-wrap: anywhere;
   overflow: visible;
   text-overflow: clip;
   text-align: left;
