@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './ui';
 
 export type DatePrecision = 'year' | 'month' | 'day';
@@ -77,7 +77,7 @@ export default function YearPicker({ min, max, value, onChange, knownBounds, loa
 
   const close=(restoreFocus=false)=>{
     setOpen(false);setStart(null);setHover(null);
-    if(restoreFocus)trigger.current?.focus();
+    if(restoreFocus)trigger.current?.focus({preventScroll:true});
   };
   const show=()=>{
     setView('year');setYears(null);setMonths(null);
@@ -92,15 +92,19 @@ export default function YearPicker({ min, max, value, onChange, knownBounds, loa
     document.addEventListener('pointerdown',dismiss);
     return ()=>document.removeEventListener('pointerdown',dismiss);
   },[open]);
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     if(!open)return;
+    // Resolve focus and any initial calendar scroll before painting.
     // Focus at each drill-down and when the first boundary advances the
     // calendar to the last selected year/month. Navigation arrows retain focus.
     const d=start&&view==='day'?Math.min(Number(start.slice(8,10)),daysInMonth(cursorYear,cursorMonth)):1;
     const key=view==='year'?(start??yearKey(cursorYear)):view==='month'?monthKey(cursorYear,cursorMonth):dayKey(cursorYear,cursorMonth,d);
     const target=grid.current?.querySelector<HTMLButtonElement>(`[data-key="${key}"]`)??grid.current?.querySelector<HTMLButtonElement>('button[data-key]');
+    // A clicked year is already the active control. Do not recenter the
+    // scrollable list just because the first boundary has been selected.
+    if(view==='year'&&start!==null&&target===document.activeElement)return;
     target?.focus({preventScroll:true});
-    if(target&&grid.current&&view==='year'){
+    if(target&&grid.current&&view==='year'&&start===null){
       const box=grid.current;
       if(target.offsetTop<box.scrollTop||target.offsetTop+target.offsetHeight>box.scrollTop+box.clientHeight){
         box.scrollTop=Math.max(0,target.offsetTop-box.clientHeight/2);
@@ -200,7 +204,15 @@ export default function YearPicker({ min, max, value, onChange, knownBounds, loa
         const buttons=Array.from(grid.current?.querySelectorAll<HTMLButtonElement>('button[data-key]')??[]);
         const index=buttons.indexOf(e.currentTarget);
         const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,index+offset));
-        buttons[next]?.focus();
+        const target=buttons[next];
+        target?.focus({preventScroll:true});
+        const box=grid.current;
+        if(target&&box){
+          if(target.offsetTop<box.scrollTop)box.scrollTop=target.offsetTop;
+          else if(target.offsetTop+target.offsetHeight>box.scrollTop+box.clientHeight){
+            box.scrollTop=target.offsetTop+target.offsetHeight-box.clientHeight;
+          }
+        }
       }}>{body}</button>;
   };
 
@@ -218,6 +230,7 @@ export default function YearPicker({ min, max, value, onChange, knownBounds, loa
     {open&&<div className="year-picker-popover" id={`${id}-calendar`} role="dialog" aria-label="Календарь дат релиза">
       <div className="year-picker-top"><h3>Дата релиза</h3><button type="button" className="ghost sm" aria-label="Закрыть календарь" onClick={()=>close(true)}><Icon name="close" size={15}/></button></div>
       <p className="year-picker-hint" aria-live="polite">{hint}</p>
+      <div className="year-picker-calendar">
       {view!=='year'&&<div className="year-picker-nav">
         <button type="button" className="ghost sm" aria-label={view==='month'?'Предыдущий год':'Предыдущий месяц'} disabled={previousDisabled} onClick={()=>view==='month'?moveYear(-1):moveMonth(-1)}><Icon name="chevron" className="year-picker-prev" size={16}/></button>
         <div className="year-picker-nav-title">
@@ -232,6 +245,7 @@ export default function YearPicker({ min, max, value, onChange, knownBounds, loa
         {view==='month'&&MONTHS.map((m,i)=>calendarButton(monthKey(cursorYear,i+1),m,`${m} ${cursorYear}`,3))}
         {view==='day'&&Array.from({length:firstWeekday(cursorYear,cursorMonth)},(_,i)=><span className="year-picker-blank" aria-hidden="true" key={`blank-${i}`}/>)}
         {view==='day'&&Array.from({length:daysInMonth(cursorYear,cursorMonth)},(_,i)=>i+1).map(d=>calendarButton(dayKey(cursorYear,cursorMonth,d),d,formatKey(dayKey(cursorYear,cursorMonth,d),'day'),7))}
+      </div>
       </div>
       <div className="year-picker-footer">
         {view==='year'&&value&&<small>Выбрано: {formatRange(value)}</small>}

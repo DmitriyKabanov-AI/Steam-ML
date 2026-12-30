@@ -308,15 +308,15 @@ dd { margin: 0; text-align: right; font-weight: 600; overflow-wrap: anywhere; fo
 @keyframes spin-once { from { transform: rotate(-360deg) } to { transform: none } }
 .flow { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden }
 .flow li + li { border-top: 1px solid var(--line) }
-.flow .action-card { display: grid; grid-template-columns: 56px 48px minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 16px; row-gap: 3px; align-items: center; padding: 20px 24px; color: var(--ink); transition: background-color .2s var(--ease-std); position: relative; overflow: hidden; isolation: isolate }
+.flow .action-card { display: grid; grid-template-columns: 42px 38px minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 12px; row-gap: 1px; align-items: center; padding: 9px 20px; color: var(--ink); transition: background-color .2s var(--ease-std); position: relative; overflow: hidden; isolation: isolate }
 .flow .action-card:hover { background: var(--surface-2); text-decoration: none }
 .flow-step { grid-row: 1 / 3; grid-column: 1 }
-.flow-step .rank b { font-size: 30px; color: var(--line-strong); transition: color .25s }
+.flow-step .rank b { font-size: 26px; color: var(--line-strong); transition: color .25s }
 .flow .action-card:hover .flow-step .rank b { color: var(--accent) }
-.flow-icon { grid-row: 1 / 3; grid-column: 2; width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); transition: transform .35s var(--ease-out) }
+.flow-icon { grid-row: 1 / 3; grid-column: 2; width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); transition: transform .35s var(--ease-out) }
 .flow .action-card:hover .flow-icon { transform: rotate(-6deg) scale(1.06) }
-.flow h3 { grid-column: 3; font-size: 16px }
-.flow p { grid-column: 3; font-size: 13px }
+.flow h3 { grid-column: 3; font-size: 16px; line-height: 1.25 }
+.flow p { grid-column: 3; font-size: 13px; line-height: 1.35 }
 .flow b { grid-row: 1 / 3; grid-column: 4; display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-size: 13px; white-space: nowrap }
 
 /* ---------- Search ---------- */
@@ -501,7 +501,7 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
   .kpi-grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   .panel, article { padding: 16px }
   .game-card { padding: 0 }
-  .flow .action-card { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 16px; column-gap: 12px }
+  .flow .action-card { grid-template-columns: 34px minmax(0, 1fr) auto; padding: 10px 12px; column-gap: 9px }
   .flow-icon { display: none }
   .flow h3, .flow p { grid-column: 2 }
   .flow b { grid-column: 3 }
@@ -788,7 +788,12 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
 .year-picker .year-picker-trigger:hover { box-shadow:none; transform:none; border-color:var(--muted); }
 .year-picker-chevron { transition:transform .18s var(--ease-out); }
 .year-picker-chevron.open { transform:rotate(180deg); }
-.year-picker-popover { position:absolute; z-index:45; top:calc(100% + 6px); left:0; width:min(354px,calc(100vw - 32px)); max-width:calc(100vw - 32px); padding:12px; display:grid; gap:10px; background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow-pop); animation:menu-in .18s var(--ease-out) both; }
+.year-picker-popover { position:absolute; z-index:45; top:calc(100% + 6px); left:0; width:min(354px,calc(100vw - 32px)); max-width:calc(100vw - 32px); padding:12px; display:grid; grid-template-rows:28px 36px 278px 38px; gap:6px; background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow-pop); overflow-anchor:none; }
+/* Keep the calendar still: preserve color feedback without translated/scaled
+    buttons or the pointer ripple animation, only inside this control. */
+.year-picker-popover button { transition-property:background-color,border-color,color,box-shadow; }
+.year-picker-popover button:hover,.year-picker-popover button:active { transform:none; box-shadow:none; }
+.year-picker-popover .rippling::after { display:none; }
 .year-picker-top,.year-picker-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .year-picker-top h3 { font-size:14px; }
 .year-picker-top>button { min-height:28px; padding:0 7px; }
@@ -797,23 +802,25 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
 .year-picker-modes button[aria-pressed=true],.year-picker-levels button[aria-pressed=true] { border-color:var(--line-strong); background:var(--surface); color:var(--ink); }
 .year-picker-modes button:hover,.year-picker-levels button:hover { transform:none; box-shadow:none; background:var(--surface-2); }
 .year-picker-levels { grid-template-columns:repeat(3,minmax(0,1fr)); }
-.year-picker-hint { font-size:12px; min-height:19px; line-height:1.5; color:var(--muted); }
-.year-picker-grid { position:relative; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; max-height:252px; overflow:auto; padding:3px; scrollbar-width:thin; overscroll-behavior:contain; }
+.year-picker-hint { font-size:12px; min-height:0; line-height:17px; color:var(--muted); align-self:start; margin:0; position:relative; top:-2px; }
+.year-picker-calendar { display:grid; grid-template-rows:32px 16px minmax(0,1fr); gap:4px; min-height:0; min-width:0; overflow-anchor:none; }
+.year-picker-grid { position:relative; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); grid-auto-rows:38px; align-content:start; gap:4px; min-height:0; min-width:0; overflow-y:auto; overflow-x:hidden; padding:3px; scrollbar-width:thin; overscroll-behavior:contain; overflow-anchor:none; }
+.year-picker-grid.view-year { grid-row:1 / 4; scrollbar-gutter:stable; }
 .year-picker-grid .year-picker-year { min-width:0; min-height:34px; padding:0 4px; border:1px solid transparent; border-radius:7px; background:var(--surface-2); color:var(--ink); font-size:12px; font-weight:550; font-variant-numeric:tabular-nums; box-shadow:none; }
 .year-picker-grid .year-picker-year:hover { border-color:var(--accent); color:var(--accent); transform:none; box-shadow:none; }
 .year-picker-grid .year-picker-year.selected { background:var(--accent-soft); color:var(--accent); }
 .year-picker-grid .year-picker-year.edge { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); }
 .year-picker-grid .year-picker-year.edge:hover { background:var(--accent-hover); color:var(--accent-ink); }
-.year-picker-footer { border-top:1px solid var(--line); padding-top:7px; }
-.year-picker-footer small { font-size:11px; }
+.year-picker-footer { border-top:1px solid var(--line); padding-top:7px; min-width:0; }
+.year-picker-footer small { min-width:0; font-size:11px; line-height:1.25; }
 .year-picker-footer button { margin-left:auto; min-height:30px; color:var(--accent); }
-.year-picker-grid.view-month { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.year-picker-grid.view-month { grid-row:2 / 4; grid-template-columns:repeat(3,minmax(0,1fr)); grid-auto-rows:48px; }
 .year-picker-grid.view-day,.year-picker-weekdays { grid-template-columns:repeat(7,minmax(0,1fr)); }
-.year-picker-weekdays { display:grid; gap:4px; padding:0 3px; margin-bottom:-5px; text-align:center; font-size:11px; color:var(--muted); font-weight:600; }
-.year-picker-grid.view-day { max-height:none; }
+.year-picker-weekdays { grid-row:2; display:grid; gap:4px; padding:0 3px; margin:0; line-height:16px; text-align:center; font-size:11px; color:var(--muted); font-weight:600; }
+.year-picker-grid.view-day { grid-row:3; grid-auto-rows:32px; }
 .year-picker-grid.view-day .year-picker-year { min-height:32px; }
 .year-picker-grid .year-picker-year.context { border-color:var(--line-strong); }
-.year-picker-nav { display:flex; align-items:center; justify-content:space-between; gap:5px; }
+.year-picker-nav { grid-row:1; display:flex; align-items:center; justify-content:space-between; gap:5px; }
 .year-picker-nav-title { display:flex; align-items:center; justify-content:center; gap:2px; min-width:0; }
 .year-picker-nav .button,.year-picker-nav button { min-height:32px; padding:0 6px; border-radius:7px; }
 .year-picker-nav-title button { gap:3px; font-size:12px; }
@@ -821,5 +828,6 @@ meter::-moz-meter-bar { background: var(--accent); border-radius: 3px }
 .year-picker-next { transform:rotate(-90deg); }
 .year-picker-blank { min-width:0; }
 @media (max-width:520px) { .search-filters>.year-picker { grid-column:1/-1; } .year-picker-popover { width:min(354px,calc(100vw - 38px)); } }
+@media (max-width:360px) { .year-picker-popover { grid-template-rows:28px 51px 278px 38px; } }
 @media (min-width:1251px) and (max-width:1310px) { .search-filters { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media (prefers-reduced-motion:reduce) { .year-picker-popover,.year-picker-chevron { animation:none; transition:none; } }
