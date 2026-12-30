@@ -60,7 +60,7 @@ export default function DataSection({ published, snapshot, historical, loading, 
         <ModelDataPanel metrics={metrics} snapshot={snapshot} context={!historical && snapshot?.source !== 'synthetic' ? context.data : undefined} />
         {historical || snapshot?.source === 'synthetic'
           ? <div className="notice compact">Телеметрия Spark и текущие витрины не смешиваются с {historical ? 'выбранным историческим' : 'синтетическим'} расчётом.</div>
-          : <SparkPanel spark={spark} />}
+          : <SparkPanel spark={spark} overview={d} />}
       </>}
       {!historical && snapshot?.source !== 'synthetic' && <LoadState error={load.error} loading={!d} reload={load.reload} />}
       {!historical && snapshot?.source !== 'synthetic' && d && (

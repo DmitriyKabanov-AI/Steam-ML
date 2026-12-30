@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../../components/ui';
+import type { OverviewData } from '../Analytics';
 import { fmt, fmtInt, isNum } from './format';
 import { asRec } from './logic';
 import { downloadStageWorkbook } from './sparkExport';
@@ -55,10 +56,10 @@ function getStages(spark:Rec): Stage[] {
 }
 const share = (v:number,total:number)=>total>0?v/total*100:0;
 const shareText=(v:number,total:number)=>total>0?(v>0&&share(v,total)<.1?'<0,1%':percent(share(v,total))):'—';
-function Metric({label,value,title}:{label:string;value:string;title?:string}) {
-  return <div title={title}><dt>{label}</dt><dd>{value}</dd></div>;
+function Metric({label,value,title,hint}:{label:string;value:string;title?:string;hint?:string}) {
+  return <div title={title}><dt>{label}</dt><dd>{value}{hint&&<small className="slr-spark-kpi-hint">{hint}</small>}</dd></div>;
 }
-export default function SparkPanel({spark}:{spark:Rec}){
+export default function SparkPanel({spark,overview}:{spark:Rec;overview?:Pick<OverviewData,'review_rows'|'label_reviews'|'indexed_games'>}){
   const [query,setQuery]=useState(''),[sort,setSort]=useState<'time'|'order'>('time'),[kind,setKind]=useState<Kind|'all'>('all');
   const stages=useMemo(()=>getStages(spark),[spark]);
   const cpu=cpuSummary(spark,stages);
@@ -68,8 +69,6 @@ export default function SparkPanel({spark}:{spark:Rec}){
   const missing=Array.isArray(spark.missing_groups)?spark.missing_groups.length:0;
   const sessions=Array.isArray(spark.spark_sessions)?spark.spark_sessions.map(asRec):[];
   const cores=typeof spark.master==='string'?(/^local\[(\d+)\]$/.exec(spark.master)?.[1]??null):null;
-  const selectionShare=isNum(spark.rows_before)&&spark.rows_before>0&&isNum(spark.rows_after)&&spark.rows_after>=0&&spark.rows_after<=spark.rows_before&&typeof spark.row_scope==='string'?100*spark.rows_after/spark.rows_before:undefined;
-  const scope=typeof spark.row_scope==='string'?spark.row_scope:undefined;
   const exportRows=()=>downloadStageWorkbook([
     ['№','Этап','Тип','Время, с','Доля, %','Строк','Единица строк','CPU сред., %','CPU пик, %','RAM пик, ГиБ','RAM конец, ГиБ','RAM лимит, ГиБ','Диск + пик, ГиБ','Свободно в конце, ГиБ','CPU доступно','Расчёт'],
     ...visible.map(r=>[r.order,r.name,KINDS[r.kind],r.seconds,total>0?share(r.seconds,total):undefined,n(r.rows),typeof r.row_unit==='string'?r.row_unit:undefined,r.cpuAvg,r.cpuPeak,n(r.ram_peak_gib),n(r.ram_end_gib),n(r.ram_limit_gib),n(r.disk_peak_delta_gib),n(r.disk_end_free_gib),n(r.cpu_available),txt(spark.run_id)])
@@ -84,9 +83,9 @@ export default function SparkPanel({spark}:{spark:Rec}){
       {missing>0&&<div className="notice compact">Частичная телеметрия: для {missing} этапов пайплайна отсутствуют замеры. Сумма учитывает только записанные этапы.</div>}
       <div className="slr-spark-panel">
         <dl className="slr-spark-stats slr-spark-kpi" aria-label="Основные показатели Spark">
-          <Metric label="Строк исходного каталога" value={fmtInt(spark.rows_before)} title={scope}/>
-          <Metric label="Строк после отбора" value={fmtInt(spark.rows_after)} title={scope}/>
-          <Metric label="Доля отбора" value={percent(selectionShare)} title={scope}/>
+          <Metric label="Просканировано отзывов" value={fmtInt(overview?.review_rows)} hint="Масштаб обработки исходных данных" title="Сумма сканов, возможны пересечения"/>
+          <Metric label="Отзывы в целевых окнах" value={fmtInt(overview?.label_reviews)} hint="Отзывы, непосредственно учтённые при формировании целевых показателей"/>
+          <Metric label="Игры в поисковом индексе" value={fmtInt(overview?.indexed_games)} hint="Объём сформированного поискового индекса"/>
           <Metric label="Сумма этапов" value={duration(stages.length?total:spark.total_seconds)}/>
           <Metric label="CPU · пик" value={cpuText(cpu.peak)} title={cpuScale}/>
           <Metric label="RAM · пик" value={gib(spark.ram_peak_gib)}/>
@@ -129,7 +128,6 @@ export default function SparkPanel({spark}:{spark:Rec}){
           </div>
         </div>
       </div>
-      {scope&&<p className="ml-note">{scope}. Это не доля валидных строк отзывов.</p>}
       {stages.length>0&&<>
         <div className="slr-spark-toolbar">
           <h3>Время по этапам <span className="ml-chip" aria-live="polite">{visible.length}/{stages.length}</span> <small>Σ {duration(total)}</small></h3>
