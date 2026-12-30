@@ -1,0 +1,42 @@
+/* Only the Search page: keep the refresh control on a fixed end column.
+   The row width no longer depends on the lengths/number of returned chips. */
+.search-empty .try.search-try {
+  width: min(100%, 860px);
+  min-width: 0;
+  justify-self: center;
+  justify-content: stretch;
+}
+.search-try .try-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 28px;
+  align-items: center;
+  text-align: left;
+}
+.search-try .try-refresh {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  justify-self: end;
+}
+.search-try .try-chips {
+  min-width: 0;
+  justify-content: center;
+  align-items: flex-start;
+}
+.search-try .chip {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding-block: 6px;
+}
+.search-try .try-message {
+  min-height: 30px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  font-size: 12px;
+}
