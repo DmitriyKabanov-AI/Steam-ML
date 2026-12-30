@@ -86,9 +86,9 @@ export default function SparkPanel({spark,overview}:{spark:Rec;overview?:Pick<Ov
           <Metric label="Просканировано отзывов" value={fmtInt(overview?.review_rows)} hint="Масштаб обработки исходных данных" title="Сумма сканов, возможны пересечения"/>
           <Metric label="Отзывы в целевых окнах" value={fmtInt(overview?.label_reviews)} hint="Отзывы, непосредственно учтённые при формировании целевых показателей"/>
           <Metric label="Игры в поисковом индексе" value={fmtInt(overview?.indexed_games)} hint="Объём сформированного поискового индекса"/>
-          <Metric label="Сумма этапов" value={duration(stages.length?total:spark.total_seconds)}/>
-          <Metric label="CPU · пик" value={cpuText(cpu.peak)} title={cpuScale}/>
-          <Metric label="RAM · пик" value={gib(spark.ram_peak_gib)}/>
+          <Metric label="Сумма этапов" value={duration(stages.length?total:spark.total_seconds)} hint="Суммарное время записанных этапов"/>
+          <Metric label="CPU · пик" value={cpuText(cpu.peak)} hint="Максимальная загрузка CPU · 100% = 1 ядро" title={cpuScale}/>
+          <Metric label="RAM · пик" value={gib(spark.ram_peak_gib)} hint="Максимум занятой памяти контейнера"/>
         </dl>
         <div className="slr-spark-groups">
           <div className="slr-spark-group">
