@@ -258,7 +258,8 @@ def test_published_contract(dataset, monkeypatch, tmp_path):
 
         def encode(self, texts, normalize_embeddings, **kwargs):
             assert normalize_embeddings
-            return models.normalize(local["svd"].transform(local["tfidf"].transform(texts)))
+            from sklearn.preprocessing import normalize
+            return normalize(local["svd"].transform(local["tfidf"].transform(texts)))
 
     monkeypatch.setitem(
         sys.modules, "sentence_transformers", SimpleNamespace(SentenceTransformer=EncoderDouble)
@@ -357,3 +358,58 @@ def test_weighted_resource_usage(monkeypatch, tmp_path):
     assert stats["cpu_avg_pct"] == 80 and stats["cpu_avg_cores"] == 16
     assert stats["cpu_host_pct"] == pytest.approx(100 * 16 / 24)
     assert stats["vectors_encoded"] == stats["vectors_reused"] == 100
+
+
+def test_training_lives_in_notebook():
+    """The CLI, candidate refresh, and backtest must use the notebook definitions."""
+    import ast
+    import json
+    from scripts import train as runner
+    from scripts.common import ROOT
+
+    def fit_calls(code):
+        return [
+            node.lineno for node in ast.walk(ast.parse(code))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr in {"fit", "fit_transform", "fit_predict", "partial_fit"}
+        ]
+
+    for folder in ("scripts", "airflow/scripts"):
+        for path in (ROOT / folder).rglob("*.py"):
+            assert not fit_calls(path.read_text(encoding="utf-8")), path
+
+    notebook = json.loads(runner.MODEL_NOTEBOOK.read_text(encoding="utf-8"))
+    fitted = {cell["id"] for cell in notebook["cells"]
+              if cell["cell_type"] == "code" and fit_calls("".join(cell["source"]))}
+    tagged = {cell["id"] for cell in notebook["cells"] if "steam-model" in cell["metadata"].get("tags", [])}
+    assert fitted and fitted <= tagged
+    definitions = runner.notebook_models()
+    for name in ("train_genres", "train_hit", "train_rating", "fit_hit", "fit_rating", "fit_genre_model",
+                 "fit_comparisons", "retrieval", "segments", "text_models", "backtest", "demo_train"):
+        fn = getattr(definitions, name)
+        file, cell_id = fn.__code__.co_filename.rsplit("#", 1)
+        assert file == str(runner.MODEL_NOTEBOOK) and cell_id in tagged
+
+
+def test_background_tasks_only_read_model_definitions(tmp_path, monkeypatch):
+    import json
+    from scripts import train as runner
+
+    path = tmp_path / "source.ipynb"
+    doc = json.loads(runner.MODEL_NOTEBOOK.read_text(encoding="utf-8"))
+    extra = {"cell_type": "code", "metadata": {}, "id": "interactive", "source": "raise AssertionError()"}
+    doc["cells"].insert(0, extra)
+    path.write_text(json.dumps(doc))
+    monkeypatch.setattr(runner, "MODEL_NOTEBOOK", path)
+    definitions = runner.notebook_models()
+    called = []
+    for task in ("genres", "hit", "rating"):
+        monkeypatch.setattr(definitions, "train_" + task, lambda task=task: called.append(task))
+        runner.run_task(task)
+    assert called == ["genres", "hit", "rating"]
+    with pytest.raises(ValueError, match="Unknown notebook task"):
+        runner.run_task("publish")
+    extra["metadata"]["tags"] = ["steam-model"]
+    path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="expected only imports"):
+        runner.notebook_models()

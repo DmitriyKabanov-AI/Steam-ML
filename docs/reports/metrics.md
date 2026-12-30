@@ -7,4 +7,4 @@ No real training run was performed in the build environment. DNS access to Huggi
 | Hit PR-AUC, ROC-AUC, F1, Brier | [уточнить: метрика] | [уточнить: метрика] |
 | Rating MAE, RMSE, R² | [уточнить: метрика] | [уточнить: метрика] |
 
-Run `docker compose exec engine python -m scripts.train` and `docker compose exec engine python -m scripts.evaluate` to replace this report with real metrics and SHAP plots.
+Run [notebook 02](../../models/notebooks/02_model_training.ipynb) followed by [notebook 03](../../models/notebooks/03_evaluation_analytics.ipynb) after data preparation to generate measured metrics and SHAP plots.

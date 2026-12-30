@@ -219,7 +219,7 @@ def features(w):
 def _features(w):
     """Spark builds updated labels and point-in-time features without reading raw reviews."""
     import pandas as pd
-    from pyspark.sql import functions as F, types as T
+    from pyspark.sql import functions as F
     from scripts.common import spark_session
     from scripts.common import spark_history
     m=manifest(w); c=research_config(w); guard(512*MIB)
@@ -285,7 +285,7 @@ def train(w):
             t.CORE, t.ART, t.REPORT, t.STAGING, t.config = old
 
 def _train(w):
-    """Reuse exact existing ML implementations with isolated paths and a fixed configuration."""
+    """Run the saved notebook stages against the isolated Steam candidate workspace."""
     from scripts import train as t
     from scripts.analytics_metrics import FEATURES, matrix
     import pandas as pd
@@ -317,10 +317,10 @@ def _train(w):
                 for i,suffix in enumerate(('past','mean_rating','hit_rate','days_since','recent')):
                     expected=pd.Series([v[i] for v in vals],dtype=float).mean(); actual=getattr(r,f'{key}_{suffix}')
                     if not np.isclose(float(actual) if pd.notna(actual) else np.nan,expected,equal_nan=True): raise ValueError(f'History mismatch {key}_{suffix}')
-    for task,fn in [('genres',t.train_genres),('hit',t.train_hit),('rating',t.train_rating)]:
+    for task in ('genres', 'hit', 'rating'):
         guard(512*MIB)
         # Do not mix tasks from different feature builds; features writes a fresh generation marker.
-        print(f'Training {task}',flush=True); fn()
+        t.run_task(task)
     t.finalize(); t.evaluate()
     atomic_json(w/'trained.json',{'at':now(),'config':c})
 

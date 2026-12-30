@@ -15,6 +15,23 @@ A reproducible data engineering and machine learning project for Steam game rese
 | Сегменты игр | Размеры групп, частые жанры и примеры игр отдельно для K-Means и Gaussian Mixture |
 | Обзор рынка | Релизы, доля хитов, рейтинги и срезы по жанрам и студиям |
 
+### Где менять модели
+
+Всё обучение находится в [02_model_training.ipynb](models/notebooks/02_model_training.ipynb). В разделе «Определения моделей» собраны признаки для сравнительных алгоритмов, параметры, обучение и бэктест. Сохраните изменения перед запуском. Каждый рабочий этап выполняется в отдельном процессе и читает сохранённые ячейки с тегом `steam-model`. В этих ячейках размещайте импорты и определения функций. Запуск этапов, вывод таблиц и построение графиков остаются в обычных ячейках.
+
+| Задача | Функции в ноутбуке 02 |
+|---|---|
+| Жанры | `train_genres`, `fit_genre_model`, `vocabulary` |
+| Успешность релиза | `train_hit`, `fit_hit` с калибровкой |
+| Рейтинг | `train_rating`, `fit_rating`, `rating_baseline` |
+| Общие параметры и сравнение | `boosting_options`, `fit_comparisons` |
+| Поиск и сегменты | `text_models`, `retrieval`, `segments` |
+| Временная проверка | `backtest` |
+
+После подготовки данных в 00–01 запустите 02. Затем [03_evaluation_analytics.ipynb](models/notebooks/03_evaluation_analytics.ipynb) публикует основные модели и индекс, вызывает функции поиска, сегментации и бэктеста из 02 и выводит отчёт. Ноутбук 04 предназначен для отдельной очистки.
+
+Jupyter, Engine, исторический DAG Airflow и обучение кандидата Steam используют одни и те же определения. В `scripts/train.py` остались загрузчик, команды запуска, работа с артефактами, SHAP и проверка отчёта. В `scripts/analytics.py` находятся подготовка и проверка данных, оценка прогнозов, графики и сборка снимка. Чтение отчёта через API не запускает обучение.
+
 ### Обновление существующей установки
 
 Перед применением лимитов дождитесь завершения активных задач в затронутых сервисах. Из корня проекта с актуальными файлами и локальными настройками выполните
@@ -70,7 +87,7 @@ flowchart LR
 |---|---|
 | `CH_PASSWORD`, `JUPYTER_TOKEN`, `SERVER_BIND_IP`, `JUPYTER_HOST_PORT` | Настройки действующего Compose. Секреты остаются локальными. |
 | `RADAR_MODE`, `RADAR_CONFIG` | Существующий режим sample/full и путь к YAML. |
-| `REVIEW_SNAPSHOT`, `RADAR_CUTOFF_EVIDENCE` | Проверенная дата среза и её обоснование для тетради 02. |
+| `REVIEW_SNAPSHOT`, `RADAR_CUTOFF_EVIDENCE` | Проверенная дата среза и её обоснование для ноутбука 01. |
 | `COMPLETE_REVIEW_COVERAGE` | Только при подтверждённой полноте отсутствие отзыва считается нулём. |
 | `RADAR_TRAIN_END`, `RADAR_VALID_END` | Исключающие правые границы. Даты в формате YYYY-MM-DD. |
 | `RADAR_COST_FP`, `RADAR_COST_FN` | Цена ложного хита и пропуска. Задайте обе переменные либо оставьте обе пустыми. |
@@ -198,13 +215,13 @@ flowchart TD
   V --> SQ[SQLite per-app checkpoints]
   SQ --> CA[Persistent successful closed windows]
   CA --> Q
-  SQ --> F[Notebook 09: candidate features and ML]
-  F --> M[Notebook 10: candidate index and metrics]
+  SQ --> F[Candidate features and notebook 02 models]
+  F --> M[Candidate index and metrics]
   M --> A{Explicit publication approval}
   A --> LIVE
   LIVE --> API[FastAPI]
   API --> UI[Dashboard]
-  A --> X[Notebook 11: verified research cleanup]
+  A --> X[Verified candidate cleanup]
 ```
 
 ## Repository structure
@@ -226,17 +243,18 @@ steam-launch-radar/
 ├── frontend/src/index.html   # Dashboard
 ├── models/
 │   ├── artifacts/            # Final model bundle, history, encoder and temporary training files
-│   └── notebooks/            # 00–11 historical and refresh workflows
+│   └── notebooks/            # 00–04, model definitions in 02
 ├── scripts/                  # Historical pipeline and serving API
 │   ├── api.py
+│   ├── train.py              # Notebook runner, model artifacts and reports
+│   ├── analytics.py          # Scoring, snapshots and charts
+│   ├── notebook_workflow.py  # Stage locks, subprocesses and checkpoints
+│   ├── analytics_metrics.py  # Shared features and evaluation metrics
+│   ├── steam_client.py       # Reviews, validation and baseline state
 │   ├── run_steam_refresh.py  # Scheduled refresh entry point
 │   └── sync_steam_reviews.py # Prepare, probe, collect, train, stage, promote, cleanup
 ├── spark/                    # Local Spark configuration
 ├── spark-state/              # Pipeline state and scratch
-├── utils/                    # Shared config, features, streaming and search
-│   ├── steam_api.py          # Review API client, validation and fallback
-│   ├── steam_refresh_state.py # Durable baseline and count reuse
-│   └── steam_notebook.py     # Refresh notebook helpers
 ├── .env.example
 ├── .gitignore
 ├── docker-compose.yml
@@ -360,14 +378,14 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Open JupyterLab and run one notebook at a time. Use Python 3 and **Run All Cells**. Shut down the previous kernel before the next stage. Review the cutoff and split configuration in notebook 02. Do not run Airflow in parallel with notebooks. The original research DAG is manual. The separate `steam_incremental_update` DAG uses the shared stage lock and a recurring collection schedule; do not run it concurrently with research stages that mutate data.
+Open JupyterLab and run one notebook at a time. Use Python 3 and **Run All Cells**. Shut down the previous kernel before the next stage. Review the cutoff and split configuration in notebook 01. Do not run Airflow in parallel with notebooks. The original research DAG is manual. The separate `steam_incremental_update` DAG uses the shared stage lock and a recurring collection schedule; do not run it concurrently with research stages that mutate data.
 
 | Notebook | Work |
 |---|---|
 | 00_download_data | Download and checkpoint source datasets |
 | 01_data_preparation | Audit, deduplication, historical features, time splits and ClickHouse |
-| 02_model_training | Train genre, hit and rating models and comparative estimators |
-| 03_evaluation_analytics | Publish the serving bundle and index, calculate backtests, search, segments and market reports |
+| 02_model_training | Define all learning algorithms and backtests, train the three serving tasks and their comparisons |
+| 03_evaluation_analytics | Publish the serving bundle and index, run research functions from 02 and display all six reports |
 | 04_cleanup_datasets | Preview storage and confirm cleanup separately |
 
 The server resource profile is documented above. Local Spark uses 16 threads with the existing 18 GiB driver heap. Container limits are ceilings and do not reserve RAM.
@@ -472,13 +490,13 @@ For a live view use `tail -f` on the selected file. Re-run the discovery command
 ### After collection
 
 1. Verify the queue has no pending apps, inspect unavailable counts and source coverage. Do not assume every processed app has a usable label.
-2. Open notebook 09 with `ASOF = '2026-12-16'` (use the actual workspace cutoff in future runs). Build features and train candidate models; review the new metrics and data-quality checks.
-3. Run notebook 10 with the same cutoff. Stage candidate `core.games_steam_next` and `marts.embeddings_steam_next`, inspect results and explicitly confirm `PUBLISH STEAM UPDATE` only when ready. Individual table exchanges are atomic, but the complete files/tables switch is not a single transaction. Avoid serving traffic during promotion and inspect the publication journal if interrupted.
-4. Verify prediction, search and market analytics. Only then consider historical cleanup 07 and candidate cleanup 11 with explicit confirmation `DELETE STEAM RESEARCH` for 11. Never run cleanup while collection or other research stages are active.
+2. For the collected cutoff, run the `features` and `train` stages of `python -m scripts.sync_steam_reviews` with the same `--asof YYYY-MM-DD`. Training reads notebook 02 and writes to the isolated candidate workspace. Review its metrics and data checks.
+3. Run the `stage` command for that cutoff. Inspect `core.games_steam_next` and `marts.embeddings_steam_next`. Only confirm `PUBLISH STEAM UPDATE` when ready. Individual table exchanges are atomic. The complete files and tables switch spans multiple operations. Avoid serving traffic during promotion and inspect the publication journal if interrupted.
+4. Verify prediction, search and market analytics before considering cleanup. Never run cleanup while collection, publication or recovery is active.
 
 ## Final cleanup and persistent assets
 
-Historical notebook 07 requires `DELETE DATASETS` after preview and verification; it removes historical raw/intermediate files, training intermediates, caches and Spark scratch. It also truncates legacy raw review rows and removes its staging tables. Defer it while the Steam update is active. Notebook 11 removes the published candidate's research workspace and rollback tables after verification. Do not run it during a recovery-required publication state.
+Historical notebook 04 requires `DELETE DATASETS` after preview and verification. It removes intermediate data, training artifacts, caches and Spark scratch. The separate Steam candidate cleanup requires a verified publication and explicit confirmation with `DELETE STEAM RESEARCH`.
 
 Preserve:
 

@@ -1,4 +1,4 @@
-"""Steam Launch Radar — analytics. Consolidated from: source, models, charts, notebook, pipeline(4)."""
+"""Steam data, evaluation, reports and charts. Model definitions live in notebook 02."""
 from __future__ import annotations
 
 import json
@@ -8,19 +8,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from scripts.common import CORE, REPORT, config, ART, ROOT
-from scripts.analytics_metrics import FEATURES, GROUPS, HISTORY, Record, matrix, split, CATEGORICAL, aggregate, binary, multilabel, policy, psi, ranking, regression
+from scripts.analytics_metrics import FEATURES, GROUPS, HISTORY, Record, matrix, split, CATEGORICAL, binary, policy, psi, regression
 import joblib
-from sklearn import metrics as sk
-from sklearn.cluster import KMeans
-from sklearn.decomposition import TruncatedSVD
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
-from sklearn.mixture import GaussianMixture
-from threadpoolctl import threadpool_limits
-from scripts.train import fit_comparisons, fit_genre_model
+from scripts.train import notebook_models
 from scripts.telemetry import ml_threads
-from scripts.data_store import catalog_vectors
-from sklearn.preprocessing import MultiLabelBinarizer, normalize
 import hashlib
 from IPython.display import Image, display
 import time
@@ -422,28 +413,9 @@ def costs() -> tuple[float, float] | None:
     return pair
 
 
+# Compatibility entry points. All model code is loaded lazily from notebook 02.
 def train(tr: pd.DataFrame, va: pd.DataFrame, task: str) -> Record:
-    from catboost import CatBoostClassifier, CatBoostRegressor
-    c = settings()
-    kw = dict(
-        iterations=45 if is_demo() else 400,
-        depth=6,
-        random_seed=c["seed"],
-        verbose=False,
-        thread_count=ml_threads(),
-        cat_features=CATEGORICAL,
-        allow_writing_files=False,
-    )
-    if task == "hit":
-        if tr.hit.nunique() < 2 or va.hit.nunique() < 2:
-            raise ValueError("Both hit classes required in training and validation")
-        clf = CatBoostClassifier(**kw).fit(matrix(tr), tr.hit.astype(int))
-        raw = clf.predict(matrix(va), prediction_type="RawFormulaVal").reshape(-1, 1)
-        return {"classifier": clf, "calibrator": LogisticRegression().fit(raw, va.hit),
-                "hit_candidates": fit_comparisons(tr, task, c["seed"])}
-    rt = tr.dropna(subset=["rating"])
-    return {"regressor": CatBoostRegressor(**kw).fit(matrix(rt), rt.rating),
-            "rating_candidates": fit_comparisons(rt, task, c["seed"])}
+    return notebook_models().train(tr, va, task)
 
 
 def importance(model: Any, df: pd.DataFrame) -> Record:
@@ -473,18 +445,11 @@ def tags(text: Any) -> list:
     return [s.strip() for s in str(text).split(",") if s.strip()] if pd.notna(text) else []
 
 
-def rating_baseline(tr: pd.DataFrame, te: pd.DataFrame) -> np.ndarray:
-    rt = tr.dropna(subset=["rating"])
-    avg = rt.rating.mean()
-    means = rt.assign(genre=rt.genres.map(tags)).explode("genre").groupby("genre").rating.mean()
-    return np.array([np.mean([means.get(g, avg) for g in tags(s)] or [avg]) for s in te.genres])
-
-
 def score(
     task: str, items: Record, tr: pd.DataFrame, va: pd.DataFrame, te: pd.DataFrame, detail: bool = True
 ) -> tuple[Record, np.ndarray]:
     out: Record = {}
-    candidates = items.get(task + "_candidates") or fit_comparisons(tr, task, settings()["seed"])
+    candidates = notebook_models().candidates_for(items, tr, task)
     if task == "hit":
         clf, cal = items["classifier"], items["calibrator"]
 
@@ -517,7 +482,7 @@ def score(
     rt = te.dropna(subset=["rating"])
     p = np.clip(items["regressor"].predict(matrix(rt)), 0, 1)
     out = {
-        "rating_baseline": regression(rt.rating, rating_baseline(tr, rt)),
+        "rating_baseline": regression(rt.rating, notebook_models().rating_baseline(tr, rt)),
         "rating_model": regression(rt.rating, p),
     }
     for name, model in candidates.items():
@@ -531,132 +496,7 @@ def score(
 def text_models(
     cat: pd.DataFrame, a: Any, b: Any, stop: Any = None, bundle: Record | None = None, detail: bool = True
 ) -> tuple[Record, Record]:
-    tr = cat[cat.release_date < pd.Timestamp(a)]
-    te = cat[cat.release_date >= pd.Timestamp(b)]
-    if stop is not None:
-        te = te[te.release_date < pd.Timestamp(stop)]
-    if tr.empty or te.empty:
-        raise ValueError("No genre data")
-    mlb = MultiLabelBinarizer()
-    y = mlb.fit_transform(tr.genres.map(tags))
-    known = set(mlb.classes_)
-    true = mlb.transform([[g for g in tags(t) if g in known] for t in te.genres])
-    seed = settings()["seed"]
-    staged = (bundle or {}).get("genres_candidates", {})
-    tf = staged.get("tfidf") or TfidfVectorizer(max_features=30000, ngram_range=(1, 2), min_df=2)
-    tx = tf.transform(tr.description.fillna("")) if staged else tf.fit_transform(tr.description.fillna(""))
-    ex = tf.transform(te.description.fillna(""))
-    base = staged.get("genre_tfidf") or fit_genre_model(tx, y, seed)
-    svm = staged.get("genre_svm") or fit_genre_model(tx, y, seed, svm=True)
-    result = {"genre_tfidf": multilabel(true, base.predict(ex), mlb.classes_),
-              "genre_svm": multilabel(true, svm.predict(ex), mlb.classes_)}
-    fitted = {"tfidf": tf, "genre_tfidf": base, "genre_svm": svm, "genre_labels": mlb}
-    if is_demo():
-        svd = TruncatedSVD(n_components=min(20, tx.shape[1] - 1), random_state=settings()["seed"])
-        train_dense = normalize(svd.fit_transform(tx))
-        test_dense = normalize(svd.transform(ex))
-        dense = fit_genre_model(train_dense, y, seed)
-        fitted.update(svd=svd, genre_lsa=dense)
-        name = "genre_lsa"
-    elif bundle is not None:
-        if not np.array_equal(mlb.classes_, bundle["genre_labels"].classes_):
-            raise ValueError("Incompatible genre labels")
-        dense = bundle["genre_model"]
-        subset = pd.concat([tr.iloc[:10000], te], ignore_index=True)
-        vectors = catalog_vectors(subset, ART / "encoder", _training_dir() / "vectors.npz")
-        train_dense, test_dense = vectors[:-len(te)], vectors[-len(te):]
-        name = "genre_embeddings"
-    else:
-        return result, {}
-    result[name] = multilabel(true, dense.predict(test_dense), mlb.classes_)
-    if not detail:
-        return result, {}
-    if is_demo():
-        joblib.dump(fitted, work() / "genre.joblib")
-    # Both methods see the same candidate set. Never infer real relevance from genre tags.
-    cap = min(len(train_dense), 10000)
-    ids = tr.app_id.iloc[:cap].astype(int).to_numpy()
-    labels = tr.genres.iloc[:cap].map(lambda v: set(tags(v))).tolist()
-    k = min(10, cap)
-    queries = []
-    truth = []
-    if is_demo():
-        for i, s in enumerate(te.genres.iloc[:200]):
-            relevant = {int(j) for j, t in zip(ids, labels) if set(tags(s)) & t}
-            if relevant:
-                queries.append(i)
-                truth.append(relevant)
-    else:
-        qrels = os.getenv("RADAR_QRELS")
-        if qrels:
-            mapping = {int(value): idx for idx, value in enumerate(te.app_id)}
-            candidates = set(ids.tolist())
-            for q in read_qrels(qrels):
-                rel = set(map(int, q["relevant_app_ids"]))
-                if int(q["query_app_id"]) not in mapping or not rel or not rel.issubset(candidates):
-                    raise ValueError("Qrels outside test query or train candidate set")
-                queries.append(mapping[int(q["query_app_id"])])
-                truth.append(rel)
-    research: Record = {
-        "query_count": len(queries),
-        "candidates": cap,
-        "k": k,
-        "relevance": "synthetic genre overlap" if is_demo() else "provided qrels" if queries else "missing",
-    }
-    research["genre_support"] = dict(zip(mlb.classes_, true.sum(axis=0).tolist()))
-    research["genre_test"] = len(te)
-    # A query sample can measure coverage without relevance labels. Never use
-    # its results as a proxy for relevance on actual Steam data.
-    probes = queries or np.linspace(0, len(te) - 1, min(128, len(te)), dtype=int).tolist()
-    research["probe_count"] = len(probes)
-    sparse = (ex[probes] @ tx[:cap].T).toarray()
-    with threadpool_limits(limits=1, user_api="blas"):
-        semantic = test_dense[probes] @ train_dense[:cap].T
-        methods = {
-            "retrieval_tfidf": sparse,
-            "retrieval_lsa" if is_demo() else "retrieval_embeddings": semantic,
-            "retrieval_hybrid": 0.5 * sparse + 0.5 * semantic,
-        }
-        if not is_demo() and min(tx.shape[1], cap) > 2:
-            lsa = TruncatedSVD(n_components=min(64, tx.shape[1] - 1, cap - 1), random_state=seed)
-            corpus = normalize(lsa.fit_transform(tx[:cap]))
-            methods["retrieval_lsa"] = normalize(lsa.transform(ex[probes])) @ corpus.T
-    research["retrieved_unique"] = {}
-    for label, scores in methods.items():
-        order = np.argsort(-scores, axis=1, kind="stable")[:, :k]
-        research["retrieved_unique"][label] = int(np.unique(order).size)
-        if queries:
-            result[label] = ranking(ids[order].tolist(), truth, k)
-    if len(test_dense) >= 5 and cap >= 4:
-        sample = test_dense[:2000]
-        research["cluster_profiles"] = {}
-        # Cluster numbers are local to each algorithm, not matched across methods.
-        with threadpool_limits(limits=ml_threads(), user_api="openmp"), threadpool_limits(limits=1, user_api="blas"):
-            for name, estimator in [
-                ("clustering_kmeans", KMeans(n_clusters=4, n_init=10, random_state=seed)),
-                ("clustering_gmm", GaussianMixture(n_components=4, covariance_type="diag",
-                                                   n_init=2, reg_covar=1e-5, random_state=seed)),
-            ]:
-                clusters = estimator.fit(train_dense[:cap]).predict(sample)
-                if not 1 < len(np.unique(clusters)) < len(sample):
-                    continue
-                result[name] = dict(
-                    silhouette=sk.silhouette_score(sample, clusters),
-                    davies_bouldin=sk.davies_bouldin_score(sample, clusters),
-                    calinski_harabasz=sk.calinski_harabasz_score(sample, clusters),
-                )
-                sizes = np.bincount(clusters, minlength=4).tolist()
-                if name == "clustering_kmeans":
-                    research["segments"] = sizes
-                profiles = []
-                for number, size in enumerate(sizes):
-                    members = te.iloc[np.flatnonzero(clusters == number)]
-                    genres = members.genres.map(tags).explode().value_counts().head(3).index.tolist()
-                    profiles.append(dict(segment=number + 1, games=size, genres=genres,
-                                         examples=members.name.dropna().head(3).tolist()))
-                research["cluster_profiles"][name] = profiles
-    research["unknown_genre_assignments"] = sum(len(set(tags(g)) - known) for g in te.genres)
-    return result, research
+    return notebook_models().text_models(cat, a, b, stop, bundle, detail)
 
 
 def read_qrels(path: str) -> list:
@@ -669,69 +509,11 @@ def read_qrels(path: str) -> list:
 
 
 def demo_train(task: str) -> None:
-    if not is_demo():
-        raise ValueError("Demo only")
-    df, cat = load()
-    c = settings()
-    tr, va, te = split(df, c["train_end"], c["valid_end"])
-    if task == "genre":
-        m, r = text_models(cat, c["train_end"], c["valid_end"])
-        put(work() / "research.json", r)
-    else:
-        bundle = train(tr, va, task)
-        joblib.dump(bundle, work() / f"{task}.joblib")
-        m, _ = score(task, bundle, tr, va, te)
-    put(work() / f"{task}_metrics.json", m)
+    notebook_models().demo_train(task)
 
 
 def backtest(df: pd.DataFrame, cat: pd.DataFrame, c: Record) -> Record:
-    """Expanding training windows with mature validation and non-overlapping test periods."""
-    folds: list[Record] = []
-    models: Record = {}
-    # Three completed 12-month forecasts ending at or before the final test start.
-    for offset in (3, 2, 1):
-        stop = pd.Timestamp(c["valid_end"]) - pd.DateOffset(years=offset - 1)
-        b = stop - pd.DateOffset(years=1)
-        a = b - pd.DateOffset(years=1)
-        info = dict(train_end=str(a.date()), test_start=str(b.date()), test_end_exclusive=str(stop.date()))
-        try:
-            tr, va, te = split(df, a, b, stop)
-            # Outcomes used for scoring a historical fold must be known before final test.
-            te = te[te.label_available < pd.Timestamp(c["valid_end"])]
-            if (
-                te.empty
-                or te.rating.notna().sum() < 2
-                or tr.rating.notna().sum() < 2
-                or min(tr.hit.nunique(), va.hit.nunique()) < 2
-            ):
-                raise ValueError("Insufficient mature examples or classes")
-        except ValueError as exc:
-            folds.append(dict(**info, error=str(exc)))
-            continue
-        row = {}
-        for task in ("hit", "rating"):
-            scores, _ = score(task, train(tr, va, task), tr, va, te, False)
-            row.update(scores)
-        text, _ = text_models(cat, a, b, stop, detail=False)
-        row.update(text)
-        scalars = {
-            k: {field: val for field, val in data.items() if isinstance(val, (float, int, np.number))}
-            for k, data in row.items()
-        }
-        for name, values in scalars.items():
-            models.setdefault(name, []).append(values)
-        folds.append(
-            dict(
-                **info,
-                train=len(tr),
-                validation=len(va),
-                test=len(te),
-                metrics=scalars,
-                train_label_max=str(tr.label_available.max().date()),
-                validation_label_max=str(va.label_available.max().date()),
-            )
-        )
-    return {"folds": folds, "summary": {key: aggregate(rows) for key, rows in models.items()}}
+    return notebook_models().backtest(df, cat, c)
 
 
 def quality(tr: pd.DataFrame, te: pd.DataFrame) -> list[Record]:
@@ -899,6 +681,10 @@ def originals(step: str, models: Record | None = None) -> list[Record]:
 def distribution(df: pd.DataFrame) -> Record:
     c = settings()
     tr, _, _ = split(df, c["train_end"], c["valid_end"])
+    return training_distribution(tr, c)
+
+
+def training_distribution(tr: pd.DataFrame, c: Record) -> Record:
     return dict(
         train_prevalence=float(tr.hit.mean()),
         threshold_sensitivity={
@@ -1483,12 +1269,7 @@ def compute(ctx: Record, src: Record) -> Record:
     elif step in ("03", "04", "05"):
 
         task = {"03": "genre", "04": "hit", "05": "rating"}[step]
-        if is_demo():
-            demo_train(task)
-        else:
-            from scripts import notebook_workflow as workflow
-
-            workflow.run("genres" if task == "genre" else task)
+        # Notebook 02 has already completed this step. Rendering never refits models.
         m = training_metrics(task)
         display(summarize(m))
         if task == "genre":

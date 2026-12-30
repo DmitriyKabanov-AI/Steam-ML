@@ -1,70 +1,64 @@
-"""Steam Launch Radar — train. Consolidated from: train(1)."""
+"""Run definitions from notebook 02 and manage model artifacts and reports."""
+
 from __future__ import annotations
 
-import json
+import ast
 import hashlib
+import json
+from functools import lru_cache
+from types import ModuleType
+
 import joblib
 import numpy as np
 import pandas as pd
-from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.multiclass import OneVsRestClassifier
-from sklearn.linear_model import LogisticRegression, Ridge
-from sklearn.svm import LinearSVC
-from sklearn.compose import ColumnTransformer
-from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
-from sklearn.impute import SimpleImputer
-from sklearn.pipeline import make_pipeline
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from threadpoolctl import threadpool_limits
-from sklearn.preprocessing import MultiLabelBinarizer
-from scripts.common import CORE, ART, REPORT, config
-from scripts.analytics_metrics import CATEGORICAL, NUMERIC, matrix, split, binary, regression, multilabel
+
 from scripts import telemetry
+from scripts.analytics_metrics import CATEGORICAL, matrix, split
+from scripts.common import ART, CORE, REPORT, ROOT, config
 
-# --- train ---
-
-def embedder():
-    from sentence_transformers import SentenceTransformer
-    return SentenceTransformer(config()['embedding_model'],device='cpu')
-def genres(s): return [x.strip() for x in str(s).split(',') if x.strip()]
-def fit_genre_model(features, targets, seed, *, svm=False):
-    estimator = (LinearSVC(dual="auto", random_state=seed, max_iter=3000) if svm
-                 else LogisticRegression(max_iter=500))
-    # One independent fit per genre. Share the feature matrix instead of copying
-    # a large sparse vocabulary into a separate process for each label.
-    jobs = min(targets.shape[1], telemetry.ml_threads())
-    with joblib.parallel_backend("threading"), threadpool_limits(limits=1, user_api="blas"):
-        return OneVsRestClassifier(estimator, n_jobs=jobs).fit(features, targets)
+MODEL_NOTEBOOK = ROOT / "models/notebooks/02_model_training.ipynb"
 
 
-def fit_comparisons(frame, task, seed):
-    """Learn all preprocessing inside the current chronological train window."""
-    classification = task == "hit"
-    if not classification:
-        frame = frame.dropna(subset=["rating"])
-    x, y = matrix(frame), frame[task]
-    transform = ColumnTransformer([
-        ("numeric", make_pipeline(SimpleImputer(strategy="median", keep_empty_features=True),
-                                  StandardScaler()), NUMERIC),
-        ("metadata", OneHotEncoder(handle_unknown="ignore", min_frequency=5,
-                                   max_categories=128), CATEGORICAL),
-    ])
-    forest = RandomForestClassifier if classification else RandomForestRegressor
-    estimators = {
-        ("hit_logreg" if classification else "rating_ridge"):
-            LogisticRegression(max_iter=1000) if classification else Ridge(alpha=10, solver="lsqr"),
-        task + "_random_forest": forest(n_estimators=128, max_depth=16, min_samples_leaf=4,
-                                       max_features="sqrt", random_state=seed, n_jobs=telemetry.ml_threads()),
-    }
-    with threadpool_limits(limits=1, user_api="blas"):
-        features = transform.fit_transform(x)
-        for model in estimators.values():
-            model.fit(features, y)
-            if isinstance(model, (RandomForestClassifier, RandomForestRegressor)):
-                # Fixed tree reduction order keeps repeated threshold and report
-                # calculations reproducible. Tree fitting above is parallel.
-                model.set_params(n_jobs=1)
-        return {key: make_pipeline(transform, model) for key, model in estimators.items()}
+def notebook_models() -> ModuleType:
+    """Load only saved model definitions, never notebook UI, run or publication cells."""
+    stat = MODEL_NOTEBOOK.stat()
+    return _definitions(MODEL_NOTEBOOK, stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=1)
+def _definitions(path, mtime_ns, size):
+    # The file revision is part of the cache key for long-lived kernels.
+    module = ModuleType("steam_notebook_models")
+    module.__file__ = str(path)
+    notebook = json.loads(path.read_text(encoding="utf-8"))
+    definitions = set()
+    for cell in notebook["cells"]:
+        if cell["cell_type"] != "code" or "steam-model" not in cell["metadata"].get("tags", []):
+            continue
+        location = f"{path}#{cell['id']}"
+        tree = ast.parse("".join(cell["source"]), filename=location)
+        for node in tree.body:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
+            if not isinstance(node, ast.FunctionDef) or node.decorator_list:
+                raise ValueError(f"{location}: expected only imports and function definitions")
+            if node.name in definitions:
+                raise ValueError(f"{location}: duplicate model function {node.name}")
+            definitions.add(node.name)
+        exec(compile(tree, location, "exec"), vars(module))
+    required = {"train_genres", "train_hit", "train_rating", "train", "text_models",
+                "backtest", "demo_train", "candidates_for", "rating_baseline"}
+    if missing := required - definitions:
+        raise ValueError(f"{path}: missing steam-model definitions {sorted(missing)}")
+    return module
+
+
+def run_task(task):
+    """Run one saved notebook entry point for the CLI or a guarded workflow stage."""
+    if task not in ("genres", "hit", "rating"):
+        raise ValueError(f"Unknown notebook task {task}")
+    print(f"Running {MODEL_NOTEBOOK.name} · train_{task}", flush=True)
+    return getattr(notebook_models(), "train_" + task)()
 
 
 # Intermediate task outputs stay outside the published bundle until all tasks succeed.
@@ -103,10 +97,6 @@ def _splits(c):
     return split(df, c["train_end"], c["valid_end"])
 
 
-def _kwargs(c):
-    return dict(iterations=400,depth=6,verbose=50,random_seed=c['seed'],thread_count=telemetry.ml_threads(),cat_features=CATEGORICAL,allow_writing_files=False)
-
-
 def _shap(name, model, frame):
     import matplotlib
     matplotlib.use('Agg')
@@ -119,105 +109,6 @@ def _shap(name, model, frame):
     values=shap.Explanation(values=raw_values[:,:-1],base_values=raw_values[:,-1],feature_names=list(x.columns))
     shap.plots.bar(values,show=False)
     plt.tight_layout(); plt.savefig(REPORT/f'shap_{name}.png'); plt.close()
-
-
-def train_genres():
-    with telemetry.measure('genre_split','Жанры · выборки и метки','ml'):
-        c=config()
-        a,b=pd.Timestamp(c['train_end']),pd.Timestamp(c['valid_end'])
-        cat=pd.read_parquet(CORE/'catalog'); cat.release_date=pd.to_datetime(cat.release_date)
-        gt=cat[cat.release_date<a]; ge=cat[cat.release_date>=b]
-        if gt.empty or ge.empty:
-            raise ValueError('Empty genre train/test split')
-        telemetry.rows(len(gt)+len(ge),'игр train + test')
-        mlb=MultiLabelBinarizer(); yt=mlb.fit_transform(gt.genres.fillna('').map(genres)); ye=mlb.transform(ge.genres.fillna('').map(genres))
-    with telemetry.measure('genre_tfidf_model','Жанры · TF-IDF / Logistic Regression','ml'):
-        telemetry.rows(len(gt),'игр в train')
-        tf=TfidfVectorizer(max_features=30000,ngram_range=(1,2),min_df=2); tx=tf.fit_transform(gt.description.fillna("")); ex=tf.transform(ge.description.fillna(""))
-        base = fit_genre_model(tx, yt, c["seed"])
-    with telemetry.measure("genre_svm", "Жанры · TF-IDF / Linear SVM", "ml"):
-        telemetry.rows(len(gt), "игр в train")
-        svm = fit_genre_model(tx, yt, c["seed"], svm=True)
-    with telemetry.measure("genre_encode", "Описание игр · Sentence Transformers", "ml"):
-        from scripts.common import guard, MIB
-        from scripts.data_store import catalog_vectors
-        telemetry.rows(len(cat), "описаний каталога")
-        guard(256 * MIB)
-        STAGING.mkdir(exist_ok=True, parents=True)
-        enc = embedder()
-        enc.save_pretrained(str(STAGING / "encoder"))
-        del enc
-        # The encoder is frozen. Only the classifier is fitted, on train rows.
-        vectors = catalog_vectors(cat, STAGING / "encoder", STAGING / "vectors.npz", save=True)
-        et = vectors[(cat.release_date < a).to_numpy()]
-        ee = vectors[(cat.release_date >= b).to_numpy()]
-    with telemetry.measure("genre_embedding_model", "Жанры · Logistic Regression / эмбеддинги", "ml"):
-        telemetry.rows(len(gt), "игр в train")
-        gm = fit_genre_model(et, yt, c["seed"])
-    with telemetry.measure("genre_eval", "Жанры · оценка на test", "ml"):
-        telemetry.rows(len(ge), "игр в test")
-        metrics = {key: multilabel(ye, model.predict(x), mlb.classes_) for key, model, x in [
-            ("genre_tfidf", base, ex), ("genre_svm", svm, ex), ("genre_embeddings", gm, ee)]}
-    with telemetry.measure("genre_save", "Запись классификаторов жанров", "storage"):
-        _save_task("genres", {"genre_model": gm, "genre_labels": mlb}, metrics,
-                   {"tfidf": tf, "genre_tfidf": base, "genre_svm": svm})
-
-
-def train_hit():
-    from catboost import CatBoostClassifier
-    with telemetry.measure('hit_split','Хит · временные выборки','ml'):
-        c=config(); tr,va,te=_splits(c)
-        if any(len(x)<2 or x.hit.nunique()<2 for x in (tr,va,te)):
-            raise ValueError('Insufficient mature classes in chronological splits; inspect coverage or use full mode')
-        telemetry.rows(len(tr)+len(va)+len(te),'игр train + calibration + test')
-        metrics={'splits':{'train':len(tr),'calibration':len(va),'test':len(te),'calibration_start':str(va.release_date.min()),'calibration_end':str(va.release_date.max())},'hit_distribution':{'train_prevalence':float(tr.hit.mean()),'review_quantiles':{str(k):v for k,v in tr.n_reviews.quantile([.25,.5,.75,.9,.95,.99]).items()},'threshold_sensitivity':{str(n):float(((tr.n_reviews>=n)&(tr.n_positive/tr.n_reviews.clip(lower=1)>=c['hit_min_positive'])).mean()) for n in [100,500,1000]}}}
-    with telemetry.measure('hit_fit','Хит · CatBoost Classifier','ml'):
-        telemetry.rows(len(tr),'игр в train')
-        clf=CatBoostClassifier(**_kwargs(c)).fit(matrix(tr),tr.hit)
-    with telemetry.measure("hit_compare", "Хит · Logistic Regression и Random Forest", "ml"):
-        telemetry.rows(len(tr), "игр в train")
-        comparisons = fit_comparisons(tr, "hit", c["seed"])
-    with telemetry.measure('hit_calibrate','Хит · логистическая калибровка','ml'):
-        telemetry.rows(len(va),'игр в calibration')
-        cal=LogisticRegression().fit(clf.predict(matrix(va),prediction_type='RawFormulaVal').reshape(-1,1),va.hit)
-    with telemetry.measure('hit_eval','Хит · метрики и baseline','ml'):
-        telemetry.rows(len(te),'игр в test')
-        p=cal.predict_proba(clf.predict(matrix(te),prediction_type='RawFormulaVal').reshape(-1,1))[:,1]
-        metrics['hit_calibrated']=binary(te.hit,p); metrics['hit_uncalibrated']=binary(te.hit,clf.predict_proba(matrix(te))[:,1]); metrics['hit_baseline']=binary(te.hit,np.full(len(te),tr.hit.mean()))
-        for name, model in comparisons.items():
-            metrics[name] = binary(te.hit, model.predict_proba(matrix(te))[:, 1])
-    with telemetry.measure('hit_shap','Хит · SHAP','ml'):
-        telemetry.rows(min(200,len(te)),'игр для SHAP')
-        _shap('hit',clf,te)
-    with telemetry.measure('hit_save','Запись модели хита','storage'):
-        _save_task('hit', {'classifier':clf,'calibrator':cal}, metrics, comparisons)
-
-
-def train_rating():
-    from catboost import CatBoostRegressor
-    with telemetry.measure('rating_split','Рейтинг · подготовка выборок','ml'):
-        c=config(); tr,_,te=_splits(c)
-        rt=tr.dropna(subset=['rating']); re=te.dropna(subset=['rating'])
-        if len(rt)<2 or len(re)<2:
-            raise ValueError('Insufficient rating labels in train/test')
-        telemetry.rows(len(rt)+len(re),'игр train + test')
-    with telemetry.measure('rating_fit','Рейтинг · CatBoost Regressor','ml'):
-        telemetry.rows(len(rt),'игр в train')
-        reg=CatBoostRegressor(**_kwargs(c)).fit(matrix(rt),rt.rating)
-    with telemetry.measure("rating_compare", "Рейтинг · Ridge и Random Forest", "ml"):
-        telemetry.rows(len(rt), "игр в train")
-        comparisons = fit_comparisons(rt, "rating", c["seed"])
-    with telemetry.measure('rating_eval','Рейтинг · baseline и метрики','ml'):
-        telemetry.rows(len(re),'игр в test')
-        exploded=rt.assign(genre=rt.genres.fillna('').map(genres)).explode('genre'); means=exploded.groupby('genre').rating.mean(); fallback=rt.rating.mean(); baseline=re.genres.fillna('').map(lambda text: float(np.mean([means.get(g,fallback) for g in genres(text)])) if genres(text) else fallback)
-        metrics={'rating_baseline':regression(re.rating,baseline),'rating_model':regression(re.rating,np.clip(reg.predict(matrix(re)),0,1))}
-        for name, model in comparisons.items():
-            metrics[name] = regression(re.rating, np.clip(model.predict(matrix(re)), 0, 1))
-    with telemetry.measure('rating_shap','Рейтинг · SHAP','ml'):
-        telemetry.rows(min(200,len(re)),'игр для SHAP')
-        _shap('rating',reg,re)
-    with telemetry.measure('rating_save','Запись модели рейтинга','storage'):
-        _save_task('rating', {'regressor':reg}, metrics, comparisons)
 
 
 @telemetry.measured('finalize','Сборка моделей и истории прогнозов','storage')
@@ -289,12 +180,20 @@ def evaluate():
 
 
 def main():
-    train_genres(); train_hit(); train_rating(); finalize(); evaluate()
+    for task in ("genres", "hit", "rating"):
+        run_task(task)
+    finalize()
+    evaluate()
 
 
-if __name__=='__main__':
+if __name__ == "__main__":
     import argparse
-    parser=argparse.ArgumentParser()
-    parser.add_argument('--task', choices=['all','genres','hit','rating','finalize','evaluate'],default='all')
-    task=parser.parse_args().task
-    {'all':main,'genres':train_genres,'hit':train_hit,'rating':train_rating,'finalize':finalize,'evaluate':evaluate}[task]()
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--task", choices=["all", "genres", "hit", "rating", "finalize", "evaluate"], default="all")
+    task = parser.parse_args().task
+    actions = {"all": main, "finalize": finalize, "evaluate": evaluate}
+    if task in actions:
+        actions[task]()
+    else:
+        run_task(task)
