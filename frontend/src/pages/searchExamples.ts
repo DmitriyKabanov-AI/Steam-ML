@@ -3,6 +3,7 @@ import { matchesReleaseDate, type ReleaseDateRange } from '../components/YearPic
 import { splitValues } from '../components/metadata';
 
 export const EXAMPLE_COUNT = 6;
+export const DESCRIPTION_EXAMPLE_COUNT = 3;
 const STORAGE_KEY = 'steam-radar.search-description-history.v1';
 
 type Theme = readonly [readonly string[], readonly string[], readonly string[]];
@@ -129,7 +130,7 @@ function shuffle<T>(values: T[], random: () => number): T[] {
   return values;
 }
 
-/** Random order without replacement; prefer six different themes per batch. */
+/** Random order without replacement; prefer three different themes per batch. */
 export function createDescriptionDeck(seen: ReadonlySet<string> = readDescriptionHistory(), random = Math.random): string[] {
   const unique = new Set(seen);
   const pools = themes.map(theme => shuffle(themeDescriptions(theme).filter(value => {
@@ -141,10 +142,10 @@ export function createDescriptionDeck(seen: ReadonlySet<string> = readDescriptio
   let active = pools.filter(pool => pool.length);
   while (active.length) {
     // At most one description from each theme in a batch as long as possible.
-    const distinct = shuffle([...active],random).slice(0,EXAMPLE_COUNT);
+    const distinct = shuffle([...active],random).slice(0,DESCRIPTION_EXAMPLE_COUNT);
     for (const pool of distinct) deck.push(pool.pop()!);
     // If fewer themes remain, fill the last slots of the batch from them.
-    while (deck.length % EXAMPLE_COUNT !== 0) {
+    while (deck.length % DESCRIPTION_EXAMPLE_COUNT !== 0) {
       const remaining = pools.filter(pool => pool.length);
       if (!remaining.length) break;
       deck.push(remaining[Math.floor(random()*remaining.length)].pop()!);

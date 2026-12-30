@@ -7,7 +7,7 @@ import YearPicker, { matchesReleaseDate, releaseDateKey, type ReleaseDateRange }
 import { useMetadata, options, splitValues } from '../components/metadata';
 import { useSearchParams } from 'react-router-dom';
 import { Icon, Rank, Segmented, Skeleton } from '../components/ui';
-import { EXAMPLE_COUNT, createDescriptionDeck, rememberDescriptions, selectTitleExamples, titleExampleRequest } from './searchExamples';
+import { DESCRIPTION_EXAMPLE_COUNT, createDescriptionDeck, rememberDescriptions, selectTitleExamples, titleExampleRequest } from './searchExamples';
 import './searchExamples.css';
 function GameCard({game,onSimilar,position,index}:{game:Game;onSimilar:()=>void;position:number;index:number}){const [broken,setBroken]=useState(false);return <article className="game-card" style={{'--i':Math.min(index,11)} as React.CSSProperties}><div className="cover">{broken?<div className="cover-placeholder"><Icon name="overview" size={22}/>Обложка недоступна</div>:<img src={`https://cdn.cloudflare.steamstatic.com/steam/apps/${game.app_id}/header.jpg`} alt="" loading="lazy" onError={()=>setBroken(true)}/>}<span className="cover-rank"><Rank n={position}/></span></div><div className="game-body"><h3>{game.name||'Без названия'}</h3><div className="game-meta"><span className="mono">App ID {game.app_id}</span>{game.release_date?<span>{game.release_date.slice(0,10)}</span>:null}</div>{game.genres&&<div className="tag-row">{game.genres.split(',').map(g=>g.trim()).filter(Boolean).map((g,i)=><span className="tag" key={`${g}-${i}`}>{genreLabel(g)}</span>)}</div>}{typeof game.similarity==='number'&&Number.isFinite(game.similarity)&&<div className="similarity" title="Сходство векторов описаний, а не вероятность или рейтинг."><div><span>Косинусное сходство</span><b>{pct(game.similarity)}</b></div><meter min={0} max={1} value={Math.max(0,Math.min(1,game.similarity))} aria-label="Косинусное сходство"/></div>}<div className="game-actions"><button type="button" onClick={onSimilar}><Icon name="similar" size={16}/>Похожие игры</button><a className="button ghost" href={`https://store.steampowered.com/app/${game.app_id}/`} target="_blank" rel="noreferrer">Steam<Icon name="external" size={14}/></a></div></div></article>}
 export default function Search(){
@@ -28,9 +28,9 @@ export default function Search(){
   const [descriptionDeck]=useState(()=>createDescriptionDeck());
   const [descriptionPage,setDescriptionPage]=useState(0);
   const descriptions=useMemo(()=>descriptionDeck.slice(
-    descriptionPage*EXAMPLE_COUNT,(descriptionPage+1)*EXAMPLE_COUNT
+    descriptionPage*DESCRIPTION_EXAMPLE_COUNT,(descriptionPage+1)*DESCRIPTION_EXAMPLE_COUNT
   ),[descriptionDeck,descriptionPage]);
-  const hasMoreDescriptions=(descriptionPage+1)*EXAMPLE_COUNT<descriptionDeck.length;
+  const hasMoreDescriptions=(descriptionPage+1)*DESCRIPTION_EXAMPLE_COUNT<descriptionDeck.length;
   useEffect(()=>{
     if(showExamples&&mode==='search')rememberDescriptions(descriptions);
   },[mode,showExamples,descriptions]);
@@ -61,7 +61,7 @@ export default function Search(){
   const nameLoading=mode==='lookup'&&!currentNameResponse;
   const refreshExamples=()=>{
     if(mode==='lookup')setNameSpin(s=>s+1);
-    else if(hasMoreDescriptions)setDescriptionPage(p=>Math.min(p+1,Math.ceil(descriptionDeck.length/EXAMPLE_COUNT)-1));
+    else if(hasMoreDescriptions)setDescriptionPage(p=>Math.min(p+1,Math.ceil(descriptionDeck.length/DESCRIPTION_EXAMPLE_COUNT)-1));
   };
   const visibleExamples=mode==='lookup'?names:descriptions;
   const spin=mode==='lookup'?nameSpin:descriptionPage;
