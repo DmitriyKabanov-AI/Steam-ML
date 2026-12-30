@@ -11,6 +11,7 @@ from scripts.common import CORE, REPORT, config, ART, ROOT
 from scripts.analytics_metrics import FEATURES, GROUPS, HISTORY, Record, matrix, split, CATEGORICAL, binary, policy, psi, regression
 import joblib
 from scripts.train import notebook_models
+from scripts import telemetry
 from scripts.telemetry import ml_threads
 import hashlib
 from IPython.display import Image, display
@@ -1311,7 +1312,12 @@ def compute(ctx: Record, src: Record) -> Record:
                 display(Image(filename=str(REPORT / f"shap_{name}.png")))
             workflow.run("publish")
             project_serving()
-            workflow._call("scripts.analytics", ["--build-only"], workflow._env(workflow.status()))
+            env = workflow._env(workflow.status())
+            spark = read(REPORT / "metrics.json").get("spark", {})
+            if spark.get("run_id"):
+                env.update(RADAR_TELEMETRY_FILE=str(workflow.TELEMETRY),
+                           RADAR_TELEMETRY_RUN=spark["run_id"], RADAR_TELEMETRY_GROUP="analytics")
+            workflow._call("scripts.analytics", ["--build-only"], env)
         else:
             from scripts import notebook_workflow as workflow
             workflow._call("scripts.analytics", ["--build-only"], os.environ.copy())
@@ -1519,6 +1525,8 @@ def _attach_comparisons(bundle: Record) -> None:
             saved = joblib.load(path)
             if saved.get("generation") == bundle["generation"] and saved.get("config") == bundle["config"]:
                 bundle[task + "_candidates"] = saved.get("comparisons", {})
+                # The timing metadata belongs to the same validated generation as these weights.
+                bundle[task + "_training_metrics"] = saved.get("metrics", {})
 
 
 def build() -> Record:
@@ -1534,11 +1542,13 @@ def build() -> Record:
         events.append(event)
         print(json.dumps(event), flush=True)
 
-    df, cat = load()
-    c = settings()
-    tr, va, te = split(df, c["train_end"], c["valid_end"])
-    hashes = version(df, cat)
-    checks = verify_history(df)
+    with telemetry.measure("analytics_cohorts", "Аналитика · проверка выборок", "ml"):
+        df, cat = load()
+        c = settings()
+        tr, va, te = split(df, c["train_end"], c["valid_end"])
+        hashes = version(df, cat)
+        checks = verify_history(df)
+        telemetry.rows(len(tr) + len(va) + len(te), "игр train + calibration + test")
     record("cohorts_validated")
     if is_demo():
         bundle = {**joblib.load(work() / "hit.joblib"), **joblib.load(work() / "rating.joblib")}
@@ -1568,13 +1578,24 @@ def build() -> Record:
             if bundle["config"][k] != c[k]:
                 raise ValueError(f"Incompatible published configuration: {k}")
         _attach_comparisons(bundle)
-        m, research = text_models(cat, c["train_end"], c["valid_end"], bundle=bundle)
+        with telemetry.measure("analytics_text", "Аналитика · жанры, поиск и кластеры", "ml"):
+            m, research = text_models(cat, c["train_end"], c["valid_end"], bundle=bundle)
+            telemetry.rows(int(research.get("genre_test", 0)), "игр test (текстовые задачи)")
     series = {}
     errors = {}
     for task in ("hit", "rating"):
-        result, p = score(task, bundle, tr, va, te)
-        m.update(result)
-        series[task], errors[task] = timeline(te.dropna(subset=[task]), task, p)
+        with telemetry.measure("analytics_" + task, "Аналитика · " + ("хит" if task == "hit" else "рейтинг"), "ml"):
+            result, p = score(task, bundle, tr, va, te)
+            m.update(result)
+            series[task], errors[task] = timeline(te.dropna(subset=[task]), task, p)
+            telemetry.rows(len(te.dropna(subset=[task])), "игр test")
+    if not is_demo():
+        for task in ("genres", "hit", "rating"):
+            for name, row in bundle.get(task + "_training_metrics", {}).items():
+                if name in m and isinstance(row, dict):
+                    for key in ("train_seconds", "vectorizer_fit_seconds", "data_features"):
+                        if key in row and m[name].get(key) is None:
+                            m[name][key] = row[key]
     m["hit_distribution"] = distribution(df)
     m["hit_distribution"]["test_prevalence"] = float(te.hit.mean())
     m["rating_model"]["splits"] = {"train": int(tr.rating.notna().sum()), "test": int(te.rating.notna().sum())}
@@ -1599,7 +1620,12 @@ def build() -> Record:
         else dict(catalog=len(cat), labeled=len(df), history_checks=checks)
     )
     data_quality.pop("buckets", None)
-    bt = backtest(df, cat, c)
+    with telemetry.measure("analytics_backtest", "Аналитика · временной бэктест", "ml"):
+        # Fold training contains its own fit stages. Their durations are already
+        # part of this wall-clock interval, so do not append duplicate stages.
+        with telemetry.suspend():
+            bt = backtest(df, cat, c)
+        telemetry.rows(sum(fold.get("test", 0) for fold in bt["folds"]), "игр test по фолдам")
     record("backtest_scored")
     market = (
         df.groupby(df.release_date.dt.year.rename("year"))
@@ -1635,12 +1661,22 @@ def build() -> Record:
         backtest=bt,
         events=events,
     )
-    run["charts"] = specifications(run)
+    with telemetry.measure("analytics_charts", "Аналитика · сводный отчёт и графики", "storage"):
+        run["charts"] = specifications(run)
+        telemetry.rows(len(run["charts"]), "графиков отчёта")
     record("snapshot_ready")
     run["finished_at"] = now()
     dest = store() / "runs" / f"{run_id}.json"
     if not is_demo():
-        run["report_version"] = sha256((work() / "metrics.json").read_bytes()).hexdigest()
+        report_path = work() / "metrics.json"
+        # Include only the current notebook publication's measured stages.
+        # Publish first, then fingerprint the final metrics.json for the API.
+        if os.getenv("RADAR_TELEMETRY_GROUP") == "analytics":
+            current = read(report_path).get("spark", {})
+            if current.get("run_id") == os.getenv("RADAR_TELEMETRY_RUN"):
+                expected = list(dict.fromkeys([*current.get("groups_expected", []), "analytics"]))
+                telemetry.publish_self(report_path, expected)
+        run["report_version"] = sha256(report_path.read_bytes()).hexdigest()
     put(dest, run)
     put(store() / "latest.json", {"run_id": run_id})
     return run

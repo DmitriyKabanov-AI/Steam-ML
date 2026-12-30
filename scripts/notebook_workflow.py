@@ -355,7 +355,7 @@ def run(stage):
         _write(state)
         env = _env(state)
         run_id = hashlib.sha256(state['created'].encode()).hexdigest()[:12]
-        telemetry.reset(TELEMETRY, run_id, STAGES[index:])
+        telemetry.reset(TELEMETRY, run_id, (*STAGES[index:], "analytics"))
         env.update(RADAR_TELEMETRY_FILE=str(TELEMETRY), RADAR_TELEMETRY_RUN=run_id, RADAR_TELEMETRY_GROUP=stage)
         if stage == 'ingest':
             if not env.get('KAGGLE_USERNAME'):

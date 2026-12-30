@@ -21,6 +21,15 @@ def _main(profile_only=False, skip_profile=False):
     m=json.loads(MANIFEST.read_text()); report=json.loads((REPORT/'profile.json').read_text())
     if not m['complete']: raise RuntimeError('Incomplete stream')
     if profile_only:
+        members = m['members']
+        # Check each actual completed source checkpoint, not an estimated row count.
+        for member in members:
+            base = STREAM/'members'/member['key']
+            completed = json.loads((base/'complete.json').read_text())
+            if (completed['chunks'] != member['chunks'] or completed['rows'] != member['rows']
+                    or completed['identity'] != member['identity']):
+                raise RuntimeError(f"Inconsistent source checkpoint: {member['key']}")
+        telemetry.rows(len(members), 'проверенных CSV-источников')
         print('Full-source Spark profile is already computed from each full-column Parquet chunk.'); return
     c=config()
     if not c['review_snapshot']: raise ValueError('Verify the collection cutoff in notebook 02.')

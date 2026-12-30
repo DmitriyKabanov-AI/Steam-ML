@@ -19,6 +19,7 @@ from scripts.common import ROOT
 GIB = 1024**3
 _SCOPE = contextvars.ContextVar('telemetry_scope', default=None)
 _CURRENT = contextvars.ContextVar('telemetry_stage', default=None)
+_SUSPENDED = contextvars.ContextVar('telemetry_suspended', default=False)
 
 
 def _warn(exc):
@@ -62,12 +63,26 @@ def scope(path, run_id, group):
 
 
 def _target():
+    if _SUSPENDED.get():
+        return None
     if _SCOPE.get():
         return _SCOPE.get()
     path = os.getenv('RADAR_TELEMETRY_FILE')
     run = os.getenv('RADAR_TELEMETRY_RUN')
     group = os.getenv('RADAR_TELEMETRY_GROUP')
     return (Path(path), run, group) if path and run and group else None
+
+
+@contextmanager
+def suspend():
+    """Temporarily suppress nested telemetry without losing the outer sampler."""
+    token = _SUSPENDED.set(True)
+    current = _CURRENT.set(None)
+    try:
+        yield
+    finally:
+        _CURRENT.reset(current)
+        _SUSPENDED.reset(token)
 
 
 def _text(p):
@@ -195,11 +210,11 @@ class Sampler:
         self._sample()
         duration = self.last[0]-self.start[0]
         avg = None
-        if duration>=.1 and self.resources.cores and self.start[1] is not None and self.last[1] is not None and self.last[1]>=self.start[1]:
+        if duration>0 and self.resources.cores and self.start[1] is not None and self.last[1] is not None and self.last[1]>=self.start[1]:
             avg = 100*(self.last[1]-self.start[1])/duration/self.resources.cores
         def gib(v): return v/GIB if v is not None else None
         disk_delta = max(0,self.start[3]-self.disk_min) if self.start[3] is not None and self.disk_min is not None else None
-        return dict(seconds=duration, cpu_avg_pct=avg, cpu_peak_pct=self.cpu_peak, ram_peak_gib=gib(self.ram_peak), ram_end_gib=gib(self.last[2]),
+        return dict(seconds=duration, cpu_avg_pct=avg, cpu_peak_pct=self.cpu_peak if self.cpu_peak is not None else avg, ram_peak_gib=gib(self.ram_peak), ram_end_gib=gib(self.last[2]),
                     ram_limit_gib=gib(self.resources.limit), disk_peak_delta_gib=gib(disk_delta), disk_min_free_gib=gib(self.disk_min),
                     disk_end_free_gib=gib(self.last[3]), cpu_available=self.resources.cores, samples=self.samples, **self.facts)
 
@@ -277,7 +292,7 @@ def spark_session(session):
         conf = dict(sc.getConf().getAll())
         sampler.facts['spark'] = {
             'version': session.version, 'master': sc.master, 'app_id': sc.applicationId,
-            'driver_memory': conf.get('spark.driver.memory', None), 'executor_memory': conf.get('spark.executor.memory', None),
+            'driver_memory': conf.get('spark.driver.memory', None), 'executor_memory': ('В JVM драйвера' if sc.master.startswith('local') else conf.get('spark.executor.memory', None)),
             'parallelism': sc.defaultParallelism, 'shuffle_partitions': int(session.conf.get('spark.sql.shuffle.partitions')),
         }
     except Exception as exc:
@@ -306,7 +321,9 @@ def publish(metrics_path, journal_path, run_id, expected_groups):
         order = {g:i for i,g in enumerate(expected_groups)}
         stages.sort(key=lambda r: order.get(r['group'],len(order)))
         sessions = [r['spark'] for r in stages if r.get('spark')]
-        configs = sessions[-1] if sessions else {}
+        configs = dict(sessions[-1]) if sessions else {}
+        if str(configs.get('master', '')).startswith('local'):
+            configs['executor_memory'] = 'В JVM драйвера'
         counts = next((r['counts'] for r in reversed(stages) if r.get('counts')), {})
         def aggregate(key, fn):
             vals=[r[key] for r in stages if isinstance(r.get(key),(int,float)) and math.isfinite(r[key])]

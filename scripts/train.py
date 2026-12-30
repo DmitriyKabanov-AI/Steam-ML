@@ -85,6 +85,8 @@ def _save_task(task, payload, metrics, comparisons):
     joblib.dump({'config': config(), 'generation': _generation(), 'models': payload, 'metrics': metrics, 'comparisons': comparisons}, tmp)
     tmp.replace(STAGING/f'{task}.joblib')
     (STAGING/f'{task}_metrics.json').write_text(json.dumps(metrics, indent=2, default=float))
+    telemetry.rows(sum(isinstance(row, dict) and any(k in row for k in ('pr_auc', 'mae', 'micro_f1'))
+                       for row in metrics.values()), 'отчётов моделей')
 
 
 def _splits(c):
@@ -177,6 +179,7 @@ def evaluate():
     tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
     tmp.replace(REPORT / "metrics.md")
     atomic_json(path, metrics)
+    telemetry.rows(sum(len(fields) for fields in required.values()), "проверенных метрик")
 
 
 def main():
