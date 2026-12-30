@@ -73,7 +73,9 @@ export default function MlPage() {
     return out;
   }, [data, metrics, run, runId]);
 
-  const selectedReport = active === 'data' ? data : run ?? (!runId && snapshot.error ? data : undefined);
+  const selectedReport = active === 'data'
+    ? runId ? run : run ? { ...(run.source === 'project' ? data : {}), evaluation_snapshot: run, created_at: run.finished_at } : data
+    : run ?? (!runId && snapshot.error ? data : undefined);
   const date = reportDate(active === 'data' || !run ? selectedReport : { created_at: run.finished_at });
   const version = run && active !== 'data' ? undefined : reportVersion(selectedReport);
   const task = taskById(active);
@@ -129,8 +131,13 @@ export default function MlPage() {
         )}
         {active === 'data' && (
           <>
-            {report.error && <LoadState error={report.error} loading={false} reload={report.reload} />}
-            <DataSection metrics={metrics} />
+            {runId && <div className="notice compact">Выбран отдельный расчёт аналитики. <button type="button" className="sm" onClick={() => {
+              const next = new URLSearchParams(params); next.delete('run'); setParams(next);
+            }}>К текущему отчёту</button></div>}
+            {!runId && report.error && <LoadState error={report.error} loading={false} reload={report.reload} />}
+            <DataSection published={data?.metrics} snapshot={run} historical={!!runId}
+              loading={(!run && !snapshot.error) || (!runId && busy)}
+              snapshotError={snapshot.error} reload={refresh} />
           </>
         )}
       </div>

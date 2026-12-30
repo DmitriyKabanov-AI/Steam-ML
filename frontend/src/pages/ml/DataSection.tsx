@@ -8,6 +8,8 @@ import { useChartTokens } from './chartTokens';
 import { fmt, fmtInt, fmtPct, isNum } from './format';
 import SparkPanel from './SparkPanel';
 import { asRec } from './logic';
+import ModelDataPanel from './ModelDataPanel';
+import { dataMetrics, type DataSnapshot } from './modelData';
 import SummaryCards from './SummaryCards';
 import type { Metrics } from './types';
 
@@ -26,7 +28,10 @@ const SOURCES: [string, string][] = [
   ['Steamworks API', 'https://partner.steamgames.com/doc/webapi/IUserReviewsService'],
 ];
 
-export default function DataSection({ metrics }: { metrics: Metrics }) {
+export default function DataSection({ published, snapshot, historical, loading, snapshotError, reload }: {
+  published?: Metrics; snapshot?: DataSnapshot; historical: boolean; loading: boolean; snapshotError?: string; reload: () => void;
+}) {
+  const metrics = useMemo(() => dataMetrics(published ?? {}, snapshot, historical), [published, snapshot, historical]);
   const t = useChartTokens();
   const load = useLoad<OverviewData>('/dashboard/overview');
   const d = load.data;
@@ -38,8 +43,15 @@ export default function DataSection({ metrics }: { metrics: Metrics }) {
 
   return (
     <div className="ml-body">
-      <LoadState error={load.error} loading={!d} reload={load.reload} />
-      {d && (
+      {loading && !snapshot && !published ? <LoadState error="" loading reload={reload} /> : <>
+        {snapshotError && <div className="notice compact">{historical ? snapshotError : 'Снимок аналитики недоступен. Показаны метрики опубликованной модели, если они есть.'} <button type="button" className="sm" onClick={reload}>Повторить</button></div>}
+        <ModelDataPanel metrics={metrics} snapshot={snapshot} />
+        {historical || snapshot?.source === 'synthetic'
+          ? <div className="notice compact">Телеметрия Spark и текущие витрины не смешиваются с {historical ? 'выбранным историческим' : 'синтетическим'} расчётом.</div>
+          : <SparkPanel spark={spark} />}
+      </>}
+      {!historical && snapshot?.source !== 'synthetic' && <LoadState error={load.error} loading={!d} reload={load.reload} />}
+      {!historical && snapshot?.source !== 'synthetic' && d && (
         <>
           <SummaryCards label="Объём опубликованных данных" items={[
             { label: 'Строки отзывов (скан)', value: fmtInt(d.review_rows), hint: 'Сумма сканов, возможны пересечения' },
@@ -88,7 +100,6 @@ export default function DataSection({ metrics }: { metrics: Metrics }) {
           </div>
         </>
       )}
-      <SparkPanel spark={spark} />
     </div>
   );
 }
