@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from scripts import telemetry
-from scripts.analytics_metrics import CATEGORICAL, matrix, split
+from scripts.analytics_metrics import CATEGORICAL, SPLIT_POLICY, holdout, matrix
 from scripts.common import ART, CORE, REPORT, ROOT, config
 
 MODEL_NOTEBOOK = ROOT / "models/notebooks/02_model_training.ipynb"
@@ -79,24 +79,25 @@ def _generation():
     return h.hexdigest()
 
 
-def _save_task(task, payload, metrics, comparisons):
+def _save_task(task, payload, metrics, comparisons, validation=None):
     STAGING.mkdir(exist_ok=True, parents=True)
     tmp = STAGING/f'{task}.joblib.tmp'
-    joblib.dump({'config': config(), 'generation': _generation(), 'models': payload, 'metrics': metrics, 'comparisons': comparisons}, tmp)
+    joblib.dump({'config': config(), 'generation': _generation(), 'models': payload, 'metrics': metrics,
+                 'comparisons': comparisons, 'validation': validation, 'split_policy': SPLIT_POLICY}, tmp)
     tmp.replace(STAGING/f'{task}.joblib')
     (STAGING/f'{task}_metrics.json').write_text(json.dumps(metrics, indent=2, default=float))
     telemetry.rows(sum(isinstance(row, dict) and any(k in row for k in ('pr_auc', 'mae', 'micro_f1'))
                        for row in metrics.values()), 'отчётов моделей')
 
 
-def _splits(c):
+def _splits(c, task="hit"):
     df=pd.read_parquet(CORE/'features')
     df['release_date']=pd.to_datetime(df.release_date)
     df['label_available']=pd.to_datetime(df.label_available)
     if not df.hit.isin([0, 1]).all(): raise ValueError("Invalid hit target")
     if c.get("review_snapshot") and (df.release_date > pd.Timestamp(c["review_snapshot"]) - pd.DateOffset(months=12)).any():
         raise ValueError("Immature releases in training features")
-    return split(df, c["train_end"], c["valid_end"])
+    return holdout(df, task)
 
 
 def _shap(name, model, frame):
@@ -117,9 +118,11 @@ def _shap(name, model, frame):
 def finalize():
     c=config(); ART.mkdir(exist_ok=True,parents=True); REPORT.mkdir(exist_ok=True,parents=True)
     generation = _generation()
-    bundle={'config':c, 'generation':generation}; metrics={}
+    bundle={'config':c, 'generation':generation, 'split_policy': SPLIT_POLICY}; metrics={}
     for task in ('genres','hit','rating'):
         result=joblib.load(STAGING/f'{task}.joblib')
+        if result.get('split_policy') != SPLIT_POLICY:
+            raise ValueError('Split policy changed. Rerun notebook 02 before publishing.')
         if result.get('generation') != generation:
             raise ValueError(f'Dataset generation changed since {task}; rerun training')
         if result['config']!=c:

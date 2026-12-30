@@ -8,7 +8,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from scripts.common import CORE, REPORT, config, ART, ROOT
-from scripts.analytics_metrics import FEATURES, GROUPS, HISTORY, Record, matrix, split, CATEGORICAL, binary, policy, psi, regression
+from scripts.analytics_metrics import (
+    FEATURES, GROUPS, HISTORY, Record, matrix, CATEGORICAL, binary, policy, psi, regression,
+    SPLIT_POLICY, holdout, split_summary,
+)
 import joblib
 from scripts.train import notebook_models
 from scripts import telemetry
@@ -350,7 +353,7 @@ def load() -> tuple[pd.DataFrame, pd.DataFrame]:
         raise ValueError("Immature releases")
     if list(matrix(df.head()).columns) != FEATURES:
         raise ValueError("Feature contract")
-    split(df, c["train_end"], c["valid_end"])
+    holdout(df, "hit")
     return df, cat
 
 
@@ -464,10 +467,18 @@ def score(
                 **{name: model.predict_proba(x)[:, 1] for name, model in candidates.items()},
             }
 
-        val, pred = predict(va), predict(te)
+        # Select thresholds with the validation predictions made before that window.
+        # Only labels actually available before the first test release may influence decisions.
+        ready = (va.label_available < te.release_date.min()).to_numpy()
+        val = items.get("hit_validation")
+        if val is None:
+            if tr.label_available.max() >= va.release_date.min():
+                raise ValueError("Missing validation predictions. Rerun notebook 02 before 03.")
+            val = predict(va)
+        pred = predict(te)
         pair = costs()
         for key, p in pred.items():
-            choice = policy(va.hit, val[key], pair)
+            choice = policy(va.hit[ready], np.asarray(val[key])[ready], pair)
             m = binary(te.hit, p, choice["threshold"])
             m.update(choice)
             if pair:
@@ -500,12 +511,43 @@ def text_models(
     return notebook_models().text_models(cat, a, b, stop, bundle, detail)
 
 
+def save_auto_qrels(queries, relevant) -> str:
+    """Stream the reproducible reference in RADAR_QRELS format, without a full pair matrix."""
+    directory = store()
+    directory.mkdir(parents=True, exist_ok=True)
+    tmp = directory / f".qrels-{uuid.uuid4().hex}.tmp"
+    digest = sha256()
+    try:
+        with tmp.open("wb") as stream:
+            def write(data):
+                digest.update(data)
+                stream.write(data)
+
+            write(b"[")
+            first = True
+            for app, genres in zip(queries.app_id, queries.genres):
+                matches = relevant(frozenset(tags(genres)))
+                if not matches:
+                    continue
+                if not first:
+                    write(b",")
+                first = False
+                row = {"query_app_id": int(app), "relevant_app_ids": sorted(matches)}
+                write(json.dumps(row, separators=(",", ":")).encode())
+            write(b"]")
+        name = f"retrieval_qrels_auto_{digest.hexdigest()[:16]}.json"
+        tmp.replace(directory / name)
+        return name
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def read_qrels(path: str) -> list:
     from pathlib import Path
 
     values = read(Path(path))
-    if not isinstance(values, list) or not 1 <= len(values) <= 500:
-        raise ValueError("Expected 1..500 labelled queries")
+    if not isinstance(values, list) or not values:
+        raise ValueError("Expected a non-empty list of labelled queries")
     return values
 
 
@@ -598,8 +640,7 @@ def originals(step: str, models: Record | None = None) -> list[Record]:
         ]
     if step == "02":
         df, _ = load()
-        c = settings()
-        tr, _, _ = split(df, c["train_end"], c["valid_end"])
+        tr, _, _ = holdout(df, "hit")
         return [
             chart(
                 "review_hist",
@@ -681,7 +722,7 @@ def originals(step: str, models: Record | None = None) -> list[Record]:
 
 def distribution(df: pd.DataFrame) -> Record:
     c = settings()
-    tr, _, _ = split(df, c["train_end"], c["valid_end"])
+    tr, _, _ = holdout(df, "hit")
     return training_distribution(tr, c)
 
 
@@ -862,7 +903,8 @@ def specifications(run: Record) -> list[Record]:
         "Доля",
         "bar",
         {
-            name: [[k, v] for k, v in row.items()]
+            name: [[k, row[k]] for k in ("ndcg_at_k", "precision_at_k", "recall_at_k", "map_at_k", "mrr")
+                   if isinstance(row.get(k), (int, float)) and np.isfinite(row[k])]
             for name, row in m.items()
             if name.startswith("retrieval_")
         },
@@ -1236,7 +1278,7 @@ def compute(ctx: Record, src: Record) -> Record:
             project_transform(src)
         df, cat = load()
         c = settings()
-        tr, va, te = split(df, c["train_end"], c["valid_end"])
+        tr, va, te = holdout(df, "hit")
         if any(x.hit.nunique() < 2 for x in (tr, va, te)):
             raise ValueError("Only one class in a chronological cohort")
         display(
@@ -1524,7 +1566,11 @@ def _attach_comparisons(bundle: Record) -> None:
         if path.is_file():
             saved = joblib.load(path)
             if saved.get("generation") == bundle["generation"] and saved.get("config") == bundle["config"]:
+                if saved.get("split_policy") != SPLIT_POLICY:
+                    raise ValueError("Training split changed. Rerun notebook 02 before 03.")
                 bundle[task + "_candidates"] = saved.get("comparisons", {})
+                if task == "hit":
+                    bundle["hit_validation"] = saved.get("validation")
                 # The timing metadata belongs to the same validated generation as these weights.
                 bundle[task + "_training_metrics"] = saved.get("metrics", {})
 
@@ -1545,7 +1591,10 @@ def build() -> Record:
     with telemetry.measure("analytics_cohorts", "Аналитика · проверка выборок", "ml"):
         df, cat = load()
         c = settings()
-        tr, va, te = split(df, c["train_end"], c["valid_end"])
+        tr, va, te = holdout(df, "hit")
+        rating_parts = holdout(df, "rating")
+        hit_split = split_summary(tr, va, te)
+        hit_split["calibration_fit"] = int((va.label_available < te.release_date.min()).sum())
         hashes = version(df, cat)
         checks = verify_history(df)
         telemetry.rows(len(tr) + len(va) + len(te), "игр train + calibration + test")
@@ -1556,6 +1605,8 @@ def build() -> Record:
         research = read(work() / "research.json")
     else:
         bundle = joblib.load(ART / "bundle.joblib")
+        if bundle.get("split_policy") != SPLIT_POLICY:
+            raise ValueError("Published model uses an older split. Run notebooks 02 and 03 in order.")
         if "generation" in bundle:
             # Same fingerprint as training, also for the isolated candidate.
             from scripts import train as published_train
@@ -1585,26 +1636,23 @@ def build() -> Record:
     errors = {}
     for task in ("hit", "rating"):
         with telemetry.measure("analytics_" + task, "Аналитика · " + ("хит" if task == "hit" else "рейтинг"), "ml"):
-            result, p = score(task, bundle, tr, va, te)
+            parts = (tr, va, te) if task == "hit" else rating_parts
+            result, p = score(task, bundle, *parts)
+            summary = hit_split if task == "hit" else split_summary(*parts)
+            for row in result.values():
+                row["splits"] = summary
             m.update(result)
-            series[task], errors[task] = timeline(te.dropna(subset=[task]), task, p)
-            telemetry.rows(len(te.dropna(subset=[task])), "игр test")
+            series[task], errors[task] = timeline(parts[2], task, p)
+            telemetry.rows(len(parts[2]), "игр test")
     if not is_demo():
         for task in ("genres", "hit", "rating"):
             for name, row in bundle.get(task + "_training_metrics", {}).items():
                 if name in m and isinstance(row, dict):
-                    for key in ("train_seconds", "vectorizer_fit_seconds", "data_features"):
+                    for key in ("train_seconds", "vectorizer_fit_seconds", "data_features", "validation_metrics"):
                         if key in row and m[name].get(key) is None:
                             m[name][key] = row[key]
     m["hit_distribution"] = distribution(df)
     m["hit_distribution"]["test_prevalence"] = float(te.hit.mean())
-    m["rating_model"]["splits"] = {"train": int(tr.rating.notna().sum()), "test": int(te.rating.notna().sum())}
-    for model_key, row in m.items():
-        if model_key.startswith("rating_"):
-            row["splits"] = m["rating_model"]["splits"]
-        elif model_key.startswith("genre_"):
-            row["splits"] = {"train": int((cat.release_date < pd.Timestamp(c["train_end"])).sum()),
-                             "test": int((cat.release_date >= pd.Timestamp(c["valid_end"])).sum())}
     record("holdout_scored")
     data_quality = (
         dict(
@@ -1624,7 +1672,11 @@ def build() -> Record:
         # Fold training contains its own fit stages. Their durations are already
         # part of this wall-clock interval, so do not append duplicate stages.
         with telemetry.suspend():
-            bt = backtest(df, cat, c)
+            # Never include the new holdout in any historical fold.
+            cutoff = min(c["valid_end"], hit_split["periods"]["test"]["start"],
+                         rating_parts[2].release_date.min().date().isoformat(),
+                         research["splits"]["periods"]["test"]["start"])
+            bt = backtest(df, cat, {**c, "valid_end": cutoff})
         telemetry.rows(sum(fold.get("test", 0) for fold in bt["folds"]), "игр test по фолдам")
     record("backtest_scored")
     market = (
@@ -1649,8 +1701,10 @@ def build() -> Record:
         started_at=started,
         dataset_version=hashes,
         source="synthetic" if is_demo() else "project",
-        config={**{k: c[k] for k in keys}, "costs": costs()},
-        splits=dict(train=len(tr), calibration=len(va), test=len(te)),
+        config={**{k: c[k] for k in keys}, "costs": costs(), "split_policy": SPLIT_POLICY,
+                "mode": c["mode"], "train_end": hit_split["periods"]["calibration"]["start"],
+                "valid_end": hit_split["periods"]["test"]["start"]},
+        splits=hit_split,
         models=m,
         research=research,
         timeline=series,

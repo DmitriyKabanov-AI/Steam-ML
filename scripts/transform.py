@@ -8,29 +8,38 @@ from scripts import telemetry
 
 # --- transform ---
 
+def verify_checkpoints():
+    """Count the source rows covered by verified completed checkpoints."""
+    if not MANIFEST.exists():
+        raise RuntimeError("Complete the streaming scan in notebook 00 first.")
+    manifest = json.loads(MANIFEST.read_text())
+    if not manifest["complete"] or not manifest["members"]:
+        raise RuntimeError("Incomplete stream")
+    total = 0
+    for member in manifest["members"]:
+        completed = json.loads((STREAM / "members" / member["key"] / "complete.json").read_text())
+        if any(completed[k] != member[k] for k in ("chunks", "rows", "identity")):
+            raise RuntimeError(f"Inconsistent source checkpoint: {member['key']}")
+        total += int(completed["rows"])
+    telemetry.rows(total, "строк CSV по контрольным точкам, с пересечениями")
+    return total
+
+
 def main(profile_only=False, skip_profile=False):
     if profile_only:
-        with telemetry.measure('profile','Проверка контрольных точек','storage'):
-            return _main(profile_only, skip_profile)
+        with telemetry.measure("profile", "Проверка контрольных точек", "storage"):
+            total = verify_checkpoints()
+            print(f"Verified source checkpoints: {total:,} CSV rows (including overlaps).")
+            return
     with telemetry.measure('features','Дедупликация, метки и временные признаки','spark'):
-        return _main(profile_only, skip_profile)
+        return _main()
 
-def _main(profile_only=False, skip_profile=False):
+
+def _main():
     from pyspark.sql import functions as F, types as T
     if not MANIFEST.exists(): raise RuntimeError('Complete the streaming scan in notebook 00 first.')
     m=json.loads(MANIFEST.read_text()); report=json.loads((REPORT/'profile.json').read_text())
     if not m['complete']: raise RuntimeError('Incomplete stream')
-    if profile_only:
-        members = m['members']
-        # Check each actual completed source checkpoint, not an estimated row count.
-        for member in members:
-            base = STREAM/'members'/member['key']
-            completed = json.loads((base/'complete.json').read_text())
-            if (completed['chunks'] != member['chunks'] or completed['rows'] != member['rows']
-                    or completed['identity'] != member['identity']):
-                raise RuntimeError(f"Inconsistent source checkpoint: {member['key']}")
-        telemetry.rows(len(members), 'проверенных CSV-источников')
-        print('Full-source Spark profile is already computed from each full-column Parquet chunk.'); return
     c=config()
     if not c['review_snapshot']: raise ValueError('Verify the collection cutoff in notebook 02.')
     cutoff=date.fromisoformat(c['review_snapshot']); a=date.fromisoformat(c['train_end']); b=date.fromisoformat(c['valid_end'])

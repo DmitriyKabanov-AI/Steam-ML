@@ -104,6 +104,45 @@ def test_windows(dataset):
     assert core.psi(pd.Series(["A", None]), pd.Series(["B", "B"])) > 0
 
 
+def test_full_holdout(dataset):
+    df, cat = dataset
+    df = df.copy()
+    df.loc[df.index[::3], "rating"] = np.nan
+    for task, data in [("hit", df), ("rating", df), ("catalog", cat)]:
+        shuffled = data.sample(frac=1, random_state=21)
+        tr, va, te = core.holdout(shuffled, task)
+        eligible = data.dropna(subset=[task]) if task != "catalog" else data
+        assert pd.concat([tr, va, te]).app_id.tolist() == eligible.sort_values(["release_date", "app_id"]).app_id.tolist()
+        assert abs(len(tr) - len(eligible) * 0.8) <= 0.5
+        assert abs(len(te) - len(eligible) * 0.1) <= 0.5
+        assert abs(len(va) - len(eligible) * 0.1) <= 1
+        if task != "catalog":
+            assert tr.label_available.max() < te.release_date.min()
+        summary = core.split_summary(tr, va, te)
+        assert summary["periods"]["train"]["start"] == eligible.release_date.min().date().isoformat()
+        assert summary["periods"]["test"]["end"] == eligible.release_date.max().date().isoformat()
+
+
+def test_checkpoint_row_count(tmp_path, monkeypatch):
+    from scripts import telemetry, transform
+    from scripts.analytics import put, read
+
+    monkeypatch.setattr(transform, "STREAM", tmp_path)
+    monkeypatch.setattr(transform, "MANIFEST", tmp_path / "manifest.json")
+    members = [dict(key=str(i), identity={"member": str(i)}, rows=n, chunks=2) for i, n in enumerate((123, 456))]
+    put(transform.MANIFEST, {"complete": True, "members": members})
+    for member in members:
+        put(tmp_path / "members" / member["key"] / "complete.json", member)
+    journal = tmp_path / "telemetry.json"
+    with telemetry.scope(journal, "example", "profile"):
+        transform.main(profile_only=True)
+    stage, = read(journal)["stages"]
+    assert stage["id"] == "profile" and stage["rows"] == 579 and "CSV" in stage["row_unit"]
+    put(tmp_path / "members/0/complete.json", {**members[0], "rows": 124})
+    with pytest.raises(RuntimeError, match="Inconsistent"):
+        transform.verify_checkpoints()
+
+
 def test_no_future_info(dataset):
     df, _ = dataset
     old = df.iloc[:110].copy()
@@ -182,7 +221,7 @@ def test_api(dataset):
         assert {chart["task"] for chart in run["charts"]} >= {
             "hit", "rating", "genre", "retrieval", "clustering", "market"}
         for profiles in run["research"]["cluster_profiles"].values():
-            assert sum(row["games"] for row in profiles) == min(2000, run["research"]["genre_test"])
+            assert sum(row["games"] for row in profiles) == run["research"]["genre_test"]
         for route in [
             "ready",
             "metrics",
@@ -224,15 +263,18 @@ def test_published_contract(dataset, monkeypatch, tmp_path):
 
     df, cat = dataset
     c = settings()
-    tr, va, te = core.split(df, c["train_end"], c["valid_end"])
+    tr, va, te = core.holdout(cat, "catalog")
+    demo_train("hit")
+    demo_train("rating")
     dense, _ = models.text_models(cat, c["train_end"], c["valid_end"])
     local = joblib.load(work() / "genre.joblib")
     bundle = {
         "config": c,
         "genre_labels": local["genre_labels"],
         "genre_model": local["genre_lsa"],
-        **train(tr, va, "hit"),
-        **train(tr, va, "rating"),
+        "split_policy": core.SPLIT_POLICY,
+        **joblib.load(work() / "hit.joblib"),
+        **joblib.load(work() / "rating.joblib"),
     }
     source_dir = work()
     art, report = tmp_path / "art", tmp_path / "report"
@@ -274,10 +316,21 @@ def test_published_contract(dataset, monkeypatch, tmp_path):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(pipeline, "backtest", lambda *args: {"folds": [], "summary": {}})
     result = pipeline.build()
-    assert not any(key.startswith("retrieval_") for key in result["models"])
-    assert result["research"]["probe_count"] > 0
+    assert result["research"]["qrels_human"] is False
+    saved_qrels = source.read_qrels(source.store() / result["research"]["qrels_artifact"])
+    assert len(saved_qrels) == result["research"]["query_count"]
+    assert result["research"]["candidates"] == len(tr)
+    assert result["research"]["probe_count"] == len(te)
+    assert 0 < result["splits"]["calibration_fit"] < result["splits"]["calibration"]
+    assert result["research"]["validation_query_count"] == len(va)
+    for name in ("genre_tfidf", "retrieval_hybrid", "clustering_kmeans"):
+        assert result["models"][name]["splits"] == core.split_summary(tr, va, te)
+        assert result["models"][name]["validation_metrics"]
     assert result["research"]["retrieved_unique"]["retrieval_hybrid"] > 0
-    assert not any(chart["id"] == "ranking" for chart in result["charts"])
+    ranking = next(chart for chart in result["charts"] if chart["id"] == "ranking")
+    assert len(ranking["series"]) == 4
+    for series in ranking["series"]:
+        assert len(series["points"]) == 5 and all(0 <= v <= 1 for _, v in series["points"])
     assert result["models"]["genre_embeddings"]["micro_f1"] == pytest.approx(dense["genre_lsa"]["micro_f1"])
     assert result["models"]["hit_calibrated"]["threshold"] == 0.5
     assert "cost" not in result["models"]["hit_calibrated"]

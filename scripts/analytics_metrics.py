@@ -217,6 +217,43 @@ def psi(train: pd.Series, test: pd.Series) -> float:
     return float(np.sum((now - base) * np.log(now / base)))
 
 
+SPLIT_POLICY = "release_date_app_id_80_10_10_v1"
+
+
+def holdout(frame: pd.DataFrame, task: str):
+    """Full chronological holdout. The explicit date windows in split() are for backtests."""
+    if task not in ("hit", "rating", "catalog"):
+        raise ValueError(f"Unknown cohort: {task}")
+    data = frame if task == "catalog" else frame.dropna(subset=[task])
+    if data.app_id.isna().any() or data.app_id.duplicated().any() or data.release_date.isna().any():
+        raise ValueError("Invalid app_id or release_date")
+    # Resolve ties independently of Parquet partition order. No row is sampled out.
+    data = data.sort_values(["release_date", "app_id"], kind="stable")
+    n = len(data)
+    a, b = (8 * n + 5) // 10, (9 * n + 5) // 10
+    if not 0 < a < b < n:
+        raise ValueError(f"Insufficient eligible games for {task} 80/10/10")
+    tr, va, te = data.iloc[:a], data.iloc[a:b], data.iloc[b:]
+    if task != "catalog":
+        if data.label_available.isna().any() or (data.label_available <= data.release_date).any():
+            raise ValueError("Invalid label horizon")
+        if tr.label_available.max() >= te.release_date.min():
+            raise ValueError(f"{task}: training outcomes are not mature at test start")
+    return tr, va, te
+
+
+def split_summary(tr, va, te):
+    """Report inclusive release dates and actual counts, including the middle cohort."""
+    out = {"policy": SPLIT_POLICY, "periods": {}}
+    for key, frame in (("train", tr), ("calibration", va), ("test", te)):
+        out[key] = len(frame)
+        out["periods"][key] = {
+            "start": frame.release_date.min().date().isoformat(),
+            "end": frame.release_date.max().date().isoformat(),
+        }
+    return out
+
+
 def split(
     df: pd.DataFrame, start: Any, end: Any, stop: Any = None
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:

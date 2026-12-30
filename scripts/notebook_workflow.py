@@ -376,6 +376,13 @@ def run(stage):
             'publish': [('scripts.data_store', ['publish'])],
         }
         try:
+            if stage == "genres":
+                # Notebook 02 can resume a prepared dataset from before the row counter existed.
+                # Remeasure the actual verification in place, without rerunning Spark or ingest.
+                from scripts.common import MANIFEST
+                if MANIFEST.is_file():
+                    profile_env = dict(env, RADAR_TELEMETRY_GROUP="profile")
+                    _call("scripts.transform", ["--profile-only"], profile_env)
             for module, args in commands[stage]:
                 _call(module, args, env)
         except BaseException as exc:

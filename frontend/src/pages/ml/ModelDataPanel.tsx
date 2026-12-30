@@ -44,11 +44,14 @@ function Winner({ title }: {title:string}) {
 
 const winnerTitle = (task: TaskDef) => `Лидер задачи по ${dataMetric(task.primary).name} (с учётом критериев задачи)`;
 
-/** Search/clustering use candidate and evaluation pools rather than the hit classification split. */
+/** Prefer the actual model cohorts. Older reports only recorded research pool sizes. */
 function cohortsFor(task:TaskDef, metrics:Metrics, model:ModelDef|undefined, snapshot?:DataSnapshot): Rec {
   const split = model ? dataSplit(task,metrics,model.id) : {};
   if(task.id!=='retrieval' && task.id!=='clustering') return split;
+  if(isNum(split.train) && isNum(split.test)) return split;
   const research=snapshot?.research ?? {};
+  const shared=asRec(research.splits);
+  if(isNum(shared.train) && isNum(shared.test)) return shared;
   if(task.id==='retrieval') return {train:research.candidates, test:research.probe_count ?? research.query_count};
   const profile=model?asRec(research.cluster_profiles)[model.id]:undefined;
   const groups=Array.isArray(profile)?profile.map(asRec):[];
@@ -96,8 +99,17 @@ function Cohorts({ task, metrics, model, snapshot }: {task:TaskDef;metrics:Metri
   });
   const total = parts.reduce((a,p)=>a+p.n,0);
   const known = parts.length > 1 && total > 0;
-  const labels=(id:string)=>researchTask?(id==='train'?'Кандидаты · Train':task.id==='retrieval'?'Запросы · Test':'Игры · Test'):undefined;
-  const caption=task.id==='retrieval'?'Кандидаты и запросы для охвата/оценки; разметка — отдельно.':task.id==='clustering'?'Обучение на кандидатах, оценка на отдельной группе игр.':undefined;
+  const labels=(id:string)=>{
+    if(id==='calibration' && task.id!=='hit') return 'Validation';
+    if(!researchTask || isNum(split.calibration) || isNum(split.validation)) return undefined;
+    if(id==='train') return 'Кандидаты · Train';
+    if(id==='test') return task.id==='retrieval'?'Запросы · Test':'Игры · Test';
+    return undefined;
+  };
+  const caption=task.id==='retrieval'
+    ? research.qrels_human===false?'Релевантность оценена автоматически по жанрам.':research.qrels_source==='external RADAR_QRELS'?'Релевантность по разметке RADAR_QRELS.':undefined
+    : task.id==='hit' && isNum(split.calibration_fit) && split.calibration_fit!==split.calibration
+      ? 'К началу теста для калибровки известны исходы '+fmtInt(split.calibration_fit)+' игр.':undefined;
   return <div className="slr-md-cohorts">
     <div className="slr-md-split-track" role="img" aria-label={known?parts.map(p=>`${labels(p.id)??p.short}: ${fmtPct(p.n/total)}`).join('; '):'Доли выборок не опубликованы'}>
       {known&&parts.filter(p=>p.n>0).map(p=><span key={p.id} style={{background:p.color,flexGrow:p.n}} title={`${labels(p.id)??p.short} · ${fmtInt(p.n)}`}/>)}
@@ -185,12 +197,12 @@ function Comparison({ groups, raw, metrics, snapshot, context }: {groups:TaskGro
     const sheets:WorkbookSheet[]=[{
       name:'Лучшие модели',title:'Steam Launch Radar · лучшие модели по задачам',
       columns:[{name:'Задача',width:27},{name:'Лучшая модель',width:30},{name:'Основная метрика',width:20},{name:'Оценка',digits:4},
-        {name:'Обучение, с',digits:2},{name:'Train / кандидаты',digits:0,width:20},{name:'Calibration',digits:0},{name:'Test / запросы',digits:0,width:18},{name:'Признаки',width:42}],
+        {name:'Обучение, с',digits:2},{name:'Train / кандидаты',digits:0,width:20},{name:'Calibration / Validation',digits:0,width:26},{name:'Test / запросы',digits:0,width:18},{name:'Признаки',width:42}],
       rows:groups.map(g=>{
         const m=g.winner, row=m?asRec(metrics[m.id]):{}, split=cohortsFor(g.task,metrics,m,snapshot);
         return {leader:!!m,best:[false,false,false,!!m],cells:[g.task.name,m?.name??'Нет опубликованной оценки',dataMetric(g.task.primary).name,
           m?value(metrics,m.id,g.task.primary):undefined,m?trainingTime(m.id,raw)?.seconds:undefined,
-          isNum(split.train)?split.train:undefined,isNum(split.calibration)?split.calibration:undefined,isNum(split.test)?split.test:undefined,
+          isNum(split.train)?split.train:undefined,isNum(split.calibration)?split.calibration:isNum(split.validation)?split.validation:undefined,isNum(split.test)?split.test:undefined,
           featureLabels(g.task,row,snapshot,context,m?.id).join(' · ')]};
       }),
     }];
