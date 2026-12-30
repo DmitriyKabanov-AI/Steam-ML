@@ -2,7 +2,7 @@
 // No dependency or remote CDN is needed; strings are never interpreted as formulas.
 type Cell = string | number | null | undefined;
 const encoder = new TextEncoder();
-const xml = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+export const xml = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const crcTable = Array.from({length:256}, (_, n) => {
   for (let i=0;i<8;i++) n = (n & 1) ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
   return n >>> 0;
@@ -12,7 +12,7 @@ function crc32(data: Uint8Array) {
   for (const b of data) n=crcTable[(n ^ b) & 255] ^ (n >>> 8);
   return (n ^ 0xffffffff) >>> 0;
 }
-function zipStored(files: Record<string,string>): Blob {
+export function zipStored(files: Record<string,string>): Blob {
   const local: ArrayBuffer[] = [], central: ArrayBuffer[] = [];
   let offset=0, size=0, count=0;
   for (const [name,text] of Object.entries(files)) {

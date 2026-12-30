@@ -9,6 +9,8 @@ export type DataSnapshot = {
   models: Metrics; splits: Rec; config: Rec; dq: Rec; research: Rec;
 };
 
+export type ModelDataContext = { embedding_dimensions?: number | null; tfidf_dimensions?: number | null; tfidf_limit?: number | null };
+
 export function dataMetrics(published: Metrics, snapshot?: DataSnapshot, historical = false): Metrics {
   if (!snapshot) return historical ? {} : published;
   const base: Metrics = snapshot.source === 'project' && !historical ? published : {};
@@ -17,7 +19,7 @@ export function dataMetrics(published: Metrics, snapshot?: DataSnapshot, histori
   for (const [id, row] of Object.entries(snapshot.models)) {
     const old = asRec(base[id]);
     models[id] = { ...row };
-    for (const key of ['train_seconds', 'splits']) {
+    for (const key of ['train_seconds', 'splits', 'data_features']) {
       if (row[key] == null && old[key] != null) models[id][key] = old[key];
     }
   }

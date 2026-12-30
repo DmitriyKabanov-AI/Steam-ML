@@ -629,6 +629,58 @@ def dashboard_market() -> dict[str, Any]:
     return {"annual": annual, "genres": genres, "saturation": saturation, "developers": developers}
 
 
+@lru_cache(maxsize=1)
+def _staged_tfidf_dimension(path: Path, stamp: int, size: int, report_stamp: int) -> int | None:
+    """Optional older-report fallback: read only a bounded, matching training artifact."""
+    if size > 64 * 1024**2 or stamp > report_stamp:
+        return None
+    try:
+        published = _read_json(REPORT / "metrics.json")
+        published = published.get("metrics", published)
+        saved = joblib.load(path)
+        # Reject staging from a different/unpublished training run.
+        metrics = saved.get("metrics", {})
+        for key in ("genre_tfidf", "genre_svm", "genre_embeddings"):
+            if not isinstance(metrics.get(key), dict) or metrics[key] != published.get(key):
+                return None
+        vectorizer = saved.get("comparisons", {}).get("tfidf")
+        vocabulary = getattr(vectorizer, "vocabulary_", None)
+        return len(vocabulary) if isinstance(vocabulary, dict) and vocabulary else None
+    except Exception:
+        return None
+
+
+@app.get("/dashboard/model-data-context")
+def dashboard_model_data_context() -> dict[str, Any]:
+    """Feature-space context for the current model-data tab, not historical quality."""
+    dimension = None
+    try:
+        rows = ch_rows("SELECT length(embedding) AS dimensions FROM marts.embeddings LIMIT 1")
+        if rows and isinstance(rows[0].get("dimensions"), int) and rows[0]["dimensions"] > 0:
+            dimension = rows[0]["dimensions"]
+    except HTTPException:
+        pass
+    tfidf_dimensions = None
+    path = ART / "training" / "genres.joblib"
+    try:
+        stamp = path.stat()
+        tfidf_dimensions = _staged_tfidf_dimension(
+            path, stamp.st_mtime_ns, stamp.st_size, (REPORT / "metrics.json").stat().st_mtime_ns
+        )
+    except OSError:
+        pass
+    tfidf_limit = None
+    try:
+        # The configured maximum is not the measured vocabulary size.
+        from scripts.train import notebook_models
+        limit = notebook_models().vocabulary().max_features
+        if isinstance(limit, int) and limit > 0:
+            tfidf_limit = limit
+    except Exception:
+        pass
+    return {"embedding_dimensions": dimension, "tfidf_dimensions": tfidf_dimensions, "tfidf_limit": tfidf_limit}
+
+
 @app.get("/dashboard/metrics")
 def dashboard_metrics() -> dict[str, Any]:
     p = REPORT / "metrics.json"

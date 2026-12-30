@@ -37,7 +37,7 @@ function Metric({label,value,title}:{label:string;value:string;title?:string}) {
 export default function SparkPanel({spark}:{spark:Rec}){
   const [query,setQuery]=useState(''),[sort,setSort]=useState<'time'|'order'>('time'),[kind,setKind]=useState<Kind|'all'>('all');
   const stages=useMemo(()=>getStages(spark),[spark]);
-  const total=stages.reduce((s,r)=>s+r.seconds,0),max=Math.max(0,...stages.map(r=>r.seconds));
+  const total=stages.reduce((s,r)=>s+r.seconds,0);
   const groups=(Object.keys(KINDS) as Kind[]).map(k=>({kind:k,count:stages.filter(r=>r.kind===k).length,seconds:stages.filter(r=>r.kind===k).reduce((s,r)=>s+r.seconds,0)})).filter(r=>r.count);
   const visible=stages.filter(r=>(kind==='all'||r.kind===kind)&&r.name.toLocaleLowerCase('ru').includes(query.trim().toLocaleLowerCase('ru'))).sort((a,b)=>sort==='time'?b.seconds-a.seconds||a.order-b.order:a.order-b.order);
   const missing=Array.isArray(spark.missing_groups)?spark.missing_groups.length:0;
@@ -106,7 +106,7 @@ export default function SparkPanel({spark}:{spark:Rec}){
           <table className="slr-spark-table"><thead><tr>{['Этап','Доля','Время','Строк','CPU сред. / пик','RAM пик','RAM конец','Диск + пик','Свободно в конце'].map(h=><th key={h} scope="col">{h}</th>)}</tr></thead>
           <tbody>{visible.map(r=><tr key={r.id}>
             <th scope="row"><div className="slr-spark-stage"><span className="mono muted">{String(r.order).padStart(2,'0')}</span><i className="slr-spark-dot" data-kind={r.kind} title={KINDS[r.kind]}/><span>{r.name}<small>{KINDS[r.kind]}</small></span></div></th>
-            <td><div className="slr-spark-track" aria-hidden="true"><i data-kind={r.kind} style={{width:`${max?100*r.seconds/max:0}%`}}/></div></td>
+            <td><div className="slr-spark-track" role="img" aria-label={`Доля общего времени: ${shareText(r.seconds,total)}`} title={`От суммы всех этапов: ${shareText(r.seconds,total)}`}><i data-kind={r.kind} style={{width:`${share(r.seconds,total)}%`}}/></div></td>
             <td title={`${fmt(r.seconds,3)} с`}><b>{duration(r.seconds)}</b><small>{shareText(r.seconds,total)}</small></td>
             <td title={txt(r.row_unit)}>{fmtInt(r.rows)}{typeof r.row_unit==='string'&&<small>{r.row_unit}</small>}</td>
             <td className={isNum(r.cpu_peak_pct)&&r.cpu_peak_pct>=90?'slr-spark-hot':''}>{percent(r.cpu_avg_pct)} / {percent(r.cpu_peak_pct)}</td>
@@ -115,14 +115,8 @@ export default function SparkPanel({spark}:{spark:Rec}){
           </tr>)}</tbody></table>
           {!visible.length&&<p className="slr-spark-empty">Нет этапов по выбранным фильтрам.</p>}
         </div>
-        <p className="ml-note">Полоса — относительно самого долгого этапа; процент — доля суммы записанных этапов. CPU — доля доступных контейнеру ядер, RAM — cgroup (включая page cache), диск — свободное место файловой системы проекта. Пики по замерам раз в секунду и на границах этапов; для коротких этапов CPU может отсутствовать. Сканирование источников включает загрузку и ожидание источника, но не паузы между задачами. ClickHouse работает в отдельном контейнере; его CPU/RAM не входят в эти замеры.</p>
       </>}
       {!stages.length&&<p className="ml-note">Длительности и ресурсы этапов в этом отчёте не записаны.</p>}
-      {typeof spark.master==='string'&&<div className="slr-spark-meta"><span>Master <code>{spark.master}</code></span>{typeof spark.app_id==='string'&&<span>Последний записанный App ID <code>{spark.app_id}</code></span>}{sessions.length>1&&<span>Конфигурация последней Spark-сессии</span>}</div>}
     </>}
-    <div className="slr-spark-footer"><small>Spark работает в локальном режиме проекта; отдельного Spark Master нет.</small><div className="slr-spark-links">
-      <a href="/docs" target="_blank" rel="noreferrer">Документация API <Icon name="external" size={14}/></a>
-      {window.location.port==='18476'&&<><a href={`${window.location.protocol}//${window.location.hostname}:18477/`} target="_blank" rel="noreferrer">Airflow <Icon name="external" size={14}/></a><a href={`${window.location.protocol}//${window.location.hostname}:18478/lab`} target="_blank" rel="noreferrer">JupyterLab <Icon name="external" size={14}/></a></>}
-    </div></div>
   </section>;
 }

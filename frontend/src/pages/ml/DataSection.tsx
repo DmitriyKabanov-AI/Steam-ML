@@ -9,7 +9,7 @@ import { fmt, fmtInt, fmtPct, isNum } from './format';
 import SparkPanel from './SparkPanel';
 import { asRec } from './logic';
 import ModelDataPanel from './ModelDataPanel';
-import { dataMetrics, type DataSnapshot } from './modelData';
+import { dataMetrics, type DataSnapshot, type ModelDataContext } from './modelData';
 import SummaryCards from './SummaryCards';
 import type { Metrics } from './types';
 
@@ -21,12 +21,23 @@ const STEPS: [string, string][] = [
   ['Публикация', 'После проверки новой версии: ClickHouse, модели и поисковый индекс. FastAPI обслуживает текущую версию.'],
 ];
 const STACK: [string, string][] = [['Обработка', 'Python, PySpark'], ['Хранение', 'Parquet, SQLite, ClickHouse'], ['Модели', 'CatBoost, scikit-learn'], ['Текст', 'Sentence Transformers'], ['Оркестрация', 'Airflow'], ['Интерфейс', 'React, TypeScript, FastAPI']];
-const SOURCES: [string, string][] = [
-  ['Каталог Steam (Hugging Face)', 'https://huggingface.co/datasets/FronkonGames/steam-games-dataset'],
-  ['Основной архив отзывов', 'https://www.kaggle.com/datasets/kieranpoc/steam-reviews'],
-  ['Дополнительный архив', 'https://www.kaggle.com/datasets/forgemaster/steam-reviews-dataset'],
-  ['Steamworks API', 'https://partner.steamgames.com/doc/webapi/IUserReviewsService'],
-];
+// Airflow and JupyterLab are published beside the API (see docker-compose.yml).
+// Engine and ClickHouse have no externally published UI/port; link to their service definitions instead.
+function serviceLinks(): {label:string;href:string;detail:string}[] {
+  const host = new URL(window.location.origin);
+  const local = (port:string,path:string) => {
+    const url = new URL(host); url.port = port; url.pathname = path; return url.href;
+  };
+  const compose = 'https://github.com/DmitriyKabanov-AI/Steam-ML/blob/main/docker-compose.yml';
+  return [
+    {label:'Frontend · Steam Launch Radar',href:new URL('/#/',host).href,detail:'Интерфейс'},
+    {label:'FastAPI · Swagger',href:new URL('/docs',host).href,detail:'API'},
+    {label:'Airflow',href:local('18477','/'),detail:'Оркестрация'},
+    {label:'JupyterLab',href:local('18478','/lab'),detail:'Ноутбуки'},
+    {label:'ClickHouse',href:compose+'#L53-L68',detail:'Внутренний сервис · конфигурация'},
+    {label:'Engine · Python / Spark',href:compose+'#L69-L76',detail:'Внутренний сервис · конфигурация'},
+  ];
+}
 
 export default function DataSection({ published, snapshot, historical, loading, snapshotError, reload }: {
   published?: Metrics; snapshot?: DataSnapshot; historical: boolean; loading: boolean; snapshotError?: string; reload: () => void;
@@ -35,6 +46,7 @@ export default function DataSection({ published, snapshot, historical, loading, 
   const t = useChartTokens();
   const load = useLoad<OverviewData>('/dashboard/overview');
   const d = load.data;
+  const context = useLoad<ModelDataContext>('/dashboard/model-data-context');
   const spark = asRec(metrics.spark);
   const sizes = useMemo<[string, number][]>(() => (isNum(d?.core_games) && isNum(d?.indexed_games) ? [['Игры с метками', d.core_games], ['Игры в индексе', d.indexed_games]] : []), [d]);
   const sizeOpt = useMemo(() => horizontalOption(sizes, t.s1, t, { tipName: 'Игры', digits: 0 }), [sizes, t]);
@@ -45,7 +57,7 @@ export default function DataSection({ published, snapshot, historical, loading, 
     <div className="ml-body">
       {loading && !snapshot && !published ? <LoadState error="" loading reload={reload} /> : <>
         {snapshotError && <div className="notice compact">{historical ? snapshotError : 'Снимок аналитики недоступен. Показаны метрики опубликованной модели, если они есть.'} <button type="button" className="sm" onClick={reload}>Повторить</button></div>}
-        <ModelDataPanel metrics={metrics} snapshot={snapshot} />
+        <ModelDataPanel metrics={metrics} snapshot={snapshot} context={!historical && snapshot?.source !== 'synthetic' ? context.data : undefined} />
         {historical || snapshot?.source === 'synthetic'
           ? <div className="notice compact">Телеметрия Spark и текущие витрины не смешиваются с {historical ? 'выбранным историческим' : 'синтетическим'} расчётом.</div>
           : <SparkPanel spark={spark} />}
@@ -91,10 +103,10 @@ export default function DataSection({ published, snapshot, historical, loading, 
               </ol>
             </section>
             <section className="ml-panel" aria-labelledby="ml-d-stack">
-              <div className="ml-block-head"><h2 id="ml-d-stack">Стек и источники</h2></div>
+              <div className="ml-block-head"><h2 id="ml-d-stack">Стек и сервисы проекта</h2></div>
               <dl className="ml-facts">{STACK.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
               <ul className="ml-links" role="list">
-                {SOURCES.map(([name, href]) => <li key={href}><a href={href} target="_blank" rel="noreferrer">{name}<Icon name="external" size={14} /><span className="sr-only"> (откроется в новой вкладке)</span></a></li>)}
+                {serviceLinks().map(({label,href,detail}) => <li key={href}><a href={href} target="_blank" rel="noreferrer"><span>{label} <small>· {detail}</small></span><Icon name="external" size={14} /><span className="sr-only"> (откроется в новой вкладке)</span></a></li>)}
               </ul>
             </section>
           </div>
