@@ -1,21 +1,26 @@
-"""Train on chronological splits; calibrate only on validation data."""
+"""Steam Launch Radar — train. Consolidated from: train(1)."""
+from __future__ import annotations
+
 import json
 import os
+import hashlib
 import joblib
 import numpy as np
 import pandas as pd
-from catboost import CatBoostClassifier, CatBoostRegressor
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.multiclass import OneVsRestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.preprocessing import MultiLabelBinarizer
-from sklearn.metrics import (f1_score,hamming_loss,average_precision_score,roc_auc_score,brier_score_loss,mean_absolute_error,mean_squared_error,r2_score)
-from sentence_transformers import SentenceTransformer
-from utils.common import CORE, ART, REPORT, config
-from utils.analytics.core import CATEGORICAL, matrix
-from utils import telemetry
+from sklearn.metrics import f1_score, hamming_loss, average_precision_score, roc_auc_score, brier_score_loss, mean_absolute_error, mean_squared_error, r2_score
+from scripts.common import CORE, ART, REPORT, config
+from scripts.analytics_metrics import CATEGORICAL, matrix, split
+from scripts import telemetry
 
-def embedder(): return SentenceTransformer(config()['embedding_model'],device='cpu')
+# --- train ---
+
+def embedder():
+    from sentence_transformers import SentenceTransformer
+    return SentenceTransformer(config()['embedding_model'],device='cpu')
 def genres(s): return [x.strip() for x in str(s).split(',') if x.strip()]
 def genre_metrics(y,p,classes):
     return {'micro_f1':f1_score(y,p,average='micro',zero_division=0),'macro_f1':f1_score(y,p,average='macro',zero_division=0),'hamming_loss':hamming_loss(y,p),'per_genre_f1':dict(zip(classes,f1_score(y,p,average=None,zero_division=0).tolist()))}
@@ -24,9 +29,26 @@ def regression(y,p): return {'mae':mean_absolute_error(y,p),'rmse':float(np.sqrt
 # Intermediate task outputs stay outside the published bundle until all tasks succeed.
 STAGING = ART / 'training'
 
+def _generation():
+    # Spark outputs are replaced on rebuild. Include file identity and metadata;
+    # do not hash the entire multi-GB Parquet dataset on every stage.
+    h = hashlib.sha256()
+    for name in ("features", "catalog", "history_games"):
+        base = CORE / name
+        files = [base] if base.is_file() else sorted(x for x in base.rglob("*") if x.is_file() and not x.name.startswith("."))
+        if not files:
+            raise FileNotFoundError(f"Missing dataset: {base}")
+        for path in files:
+            stat = path.stat()
+            h.update(f"{path.relative_to(CORE)}:{stat.st_size}:{stat.st_mtime_ns}\n".encode())
+    return h.hexdigest()
+
+
 def _save_task(task, payload, metrics):
     STAGING.mkdir(exist_ok=True, parents=True)
-    joblib.dump({'config': config(), 'models': payload, 'metrics': metrics}, STAGING/f'{task}.joblib')
+    tmp = STAGING/f'{task}.joblib.tmp'
+    joblib.dump({'config': config(), 'generation': _generation(), 'models': payload, 'metrics': metrics}, tmp)
+    tmp.replace(STAGING/f'{task}.joblib')
     (STAGING/f'{task}_metrics.json').write_text(json.dumps(metrics, indent=2, default=float))
 
 
@@ -34,11 +56,10 @@ def _splits(c):
     df=pd.read_parquet(CORE/'features')
     df['release_date']=pd.to_datetime(df.release_date)
     df['label_available']=pd.to_datetime(df.label_available)
-    a,b=pd.Timestamp(c['train_end']),pd.Timestamp(c['valid_end'])
-    tr=df[(df.release_date<a)&(df.label_available<a)]
-    va=df[(df.release_date>=a)&(df.release_date<b)&(df.label_available<b)]
-    te=df[df.release_date>=b]
-    return tr,va,te
+    if not df.hit.isin([0, 1]).all(): raise ValueError("Invalid hit target")
+    if c.get("review_snapshot") and (df.release_date > pd.Timestamp(c["review_snapshot"]) - pd.DateOffset(months=12)).any():
+        raise ValueError("Immature releases in training features")
+    return split(df, c["train_end"], c["valid_end"])
 
 
 def _kwargs(c):
@@ -71,11 +92,11 @@ def train_genres():
         mlb=MultiLabelBinarizer(); yt=mlb.fit_transform(gt.genres.fillna('').map(genres)); ye=mlb.transform(ge.genres.fillna('').map(genres))
     with telemetry.measure('genre_tfidf_model','Жанры · TF-IDF / Logistic Regression','ml'):
         telemetry.rows(len(gt),'игр в train')
-        tf=TfidfVectorizer(max_features=30000,ngram_range=(1,2),min_df=2); tx=tf.fit_transform(gt.description); ex=tf.transform(ge.description)
+        tf=TfidfVectorizer(max_features=30000,ngram_range=(1,2),min_df=2); tx=tf.fit_transform(gt.description.fillna("")); ex=tf.transform(ge.description.fillna(""))
         base=OneVsRestClassifier(LogisticRegression(max_iter=500)).fit(tx,yt)
     with telemetry.measure('genre_encode','Жанры · Sentence Transformers','ml'):
         telemetry.rows(len(gt)+len(ge),'описаний train + test')
-        enc=embedder(); et=enc.encode(gt.description.tolist(),normalize_embeddings=True,show_progress_bar=True); ee=enc.encode(ge.description.tolist(),normalize_embeddings=True,show_progress_bar=True)
+        enc=embedder(); et=enc.encode(gt.description.fillna("").tolist(),normalize_embeddings=True,show_progress_bar=True); ee=enc.encode(ge.description.fillna("").tolist(),normalize_embeddings=True,show_progress_bar=True)
     with telemetry.measure('genre_embedding_model','Жанры · Logistic Regression / эмбеддинги','ml'):
         telemetry.rows(len(gt),'игр в train')
         gm=OneVsRestClassifier(LogisticRegression(max_iter=500)).fit(et,yt)
@@ -83,7 +104,7 @@ def train_genres():
         telemetry.rows(len(ge),'игр в test')
         metrics={'genre_tfidf':genre_metrics(ye,base.predict(ex),mlb.classes_), 'genre_embeddings':genre_metrics(ye,gm.predict(ee),mlb.classes_)}
     with telemetry.measure('genre_save','Запись классификатора жанров и энкодера','storage'):
-        from utils.streaming import guard, MIB
+        from scripts.common import guard, MIB
         guard(256*MIB)
         STAGING.mkdir(exist_ok=True, parents=True)
         enc.save_pretrained(str(STAGING/'encoder'))
@@ -91,6 +112,7 @@ def train_genres():
 
 
 def train_hit():
+    from catboost import CatBoostClassifier
     with telemetry.measure('hit_split','Хит · временные выборки','ml'):
         c=config(); tr,va,te=_splits(c)
         if any(len(x)<2 or x.hit.nunique()<2 for x in (tr,va,te)):
@@ -115,6 +137,7 @@ def train_hit():
 
 
 def train_rating():
+    from catboost import CatBoostRegressor
     with telemetry.measure('rating_split','Рейтинг · подготовка выборок','ml'):
         c=config(); tr,_,te=_splits(c)
         rt=tr.dropna(subset=['rating']); re=te.dropna(subset=['rating'])
@@ -138,9 +161,12 @@ def train_rating():
 @telemetry.measured('finalize','Сборка моделей и истории прогнозов','storage')
 def finalize():
     c=config(); ART.mkdir(exist_ok=True,parents=True); REPORT.mkdir(exist_ok=True,parents=True)
-    bundle={'config':c}; metrics={}
+    generation = _generation()
+    bundle={'config':c, 'generation':generation}; metrics={}
     for task in ('genres','hit','rating'):
         result=joblib.load(STAGING/f'{task}.joblib')
+        if result.get('generation') != generation:
+            raise ValueError(f'Dataset generation changed since {task}; rerun training')
         if result['config']!=c:
             raise ValueError(f'Configuration changed since {task}; rerun training')
         bundle.update(result['models']); metrics.update(result['metrics'])
@@ -156,16 +182,52 @@ def finalize():
     joblib.dump(bundle,tmp_bundle)
     tmp_history.replace(ART/'prediction_history.parquet')
     tmp_bundle.replace(ART/'bundle.joblib')
-    (REPORT/'metrics.json').write_text(json.dumps(metrics,indent=2,default=float))
+    from scripts.common import atomic_json
+    atomic_json(REPORT/'metrics.json', metrics)
+
+
+@telemetry.measured("evaluate", "Проверка и сохранение отчёта моделей", "storage")
+def evaluate():
+    """Reconstructed report stage: validates real saved metrics, writes metrics.md."""
+    from scripts.common import atomic_json
+    path = REPORT / "metrics.json"
+    metrics = json.loads(path.read_text(encoding="utf-8"))
+    required = {
+        "genre_tfidf": ("micro_f1", "macro_f1", "hamming_loss"),
+        "genre_embeddings": ("micro_f1", "macro_f1", "hamming_loss"),
+        "hit_baseline": ("pr_auc", "roc_auc", "f1", "brier"),
+        "hit_uncalibrated": ("pr_auc", "roc_auc", "f1", "brier"),
+        "hit_calibrated": ("pr_auc", "roc_auc", "f1", "brier"),
+        "rating_baseline": ("mae", "rmse", "r2"),
+        "rating_model": ("mae", "rmse", "r2"),
+    }
+    lines = ["# Model evaluation", "", "Measured chronological holdout metrics (not revenue forecasts).", "",
+             "| Model | Metric | Value |", "|---|---|---:|"]
+    for task, fields in required.items():
+        for key in fields:
+            value = metrics[task][key]
+            if value is not None and (not isinstance(value, (int, float)) or not np.isfinite(value)):
+                raise ValueError(f"Invalid metric: {task}.{key}")
+            shown = f"{value:.6f}" if value is not None else "N/A"
+            lines.append(f"| {task} | {key} | {shown} |")
+    for task in ("hit", "rating"):
+        image = REPORT / f"shap_{task}.png"
+        if not image.is_file() or image.stat().st_size == 0:
+            raise FileNotFoundError(image)
+        lines.extend(["", f"![SHAP {task}](shap_{task}.png)"])
+    tmp = REPORT / "metrics.md.tmp"
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tmp.replace(REPORT / "metrics.md")
+    atomic_json(path, metrics)
 
 
 def main():
-    train_genres(); train_hit(); train_rating(); finalize()
+    train_genres(); train_hit(); train_rating(); finalize(); evaluate()
 
 
 if __name__=='__main__':
     import argparse
     parser=argparse.ArgumentParser()
-    parser.add_argument('--task', choices=['all','genres','hit','rating','finalize'],default='all')
+    parser.add_argument('--task', choices=['all','genres','hit','rating','finalize','evaluate'],default='all')
     task=parser.parse_args().task
-    {'all':main,'genres':train_genres,'hit':train_hit,'rating':train_rating,'finalize':finalize}[task]()
+    {'all':main,'genres':train_genres,'hit':train_hit,'rating':train_rating,'finalize':finalize,'evaluate':evaluate}[task]()

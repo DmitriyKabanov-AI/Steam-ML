@@ -1,14 +1,12 @@
-"""Spark research over committed Parquet partitions; exact label dedup across chunks."""
+"""Steam Launch Radar — transform. Consolidated from: transform(1)."""
 from __future__ import annotations
+
 import json
 from datetime import date
-from pyspark.sql import functions as F, types as T
-from utils.common import RAW, CORE, REPORT, config
-from utils.streaming import BUCKETS, GIB, MIB, MANIFEST, STREAM, atomic_json, games_normalized, guard, spark_session
-from utils.history import spark_history
+from scripts.common import RAW, CORE, REPORT, config, BUCKETS, GIB, MIB, MANIFEST, STREAM, atomic_json, games_normalized, guard, spark_session, spark_history
+from scripts import telemetry
 
-
-from utils import telemetry
+# --- transform ---
 
 def main(profile_only=False, skip_profile=False):
     if profile_only:
@@ -18,6 +16,7 @@ def main(profile_only=False, skip_profile=False):
         return _main(profile_only, skip_profile)
 
 def _main(profile_only=False, skip_profile=False):
+    from pyspark.sql import functions as F, types as T
     if not MANIFEST.exists(): raise RuntimeError('Complete the streaming scan in notebook 00 first.')
     m=json.loads(MANIFEST.read_text()); report=json.loads((REPORT/'profile.json').read_text())
     if not m['complete']: raise RuntimeError('Incomplete stream')
@@ -91,6 +90,11 @@ def _main(profile_only=False, skip_profile=False):
         telemetry.data_counts(report.get('games',{}).get('rows'),summary['labeled_games'],'Строки исходного каталога → игры с метками; после фильтров зрелости и покрытия')
         report['label_summary']={**summary,'catalog_games':n_games,'unknown_label_games':n_games-summary['labeled_games'],'review_snapshot':cutoff.isoformat(),'complete_review_coverage':c['complete_review_coverage'],'horizon_days':c['horizon_days'],'mode':c['mode']}
         atomic_json(REPORT/'profile.json',report)
+        atomic_json(REPORT/'review_policy.json', {
+            'cutoff': cutoff.isoformat(), 'complete_coverage': c['complete_review_coverage'],
+            'train_end': c['train_end'], 'valid_end': c['valid_end'],
+            'evidence': __import__('os').getenv('RADAR_CUTOFF_EVIDENCE', 'operator-provided cutoff'),
+            'maturity_months': 12})
         print(f'Label summary: {report["label_summary"]}',flush=True)
     finally:
         if g is not None: g.unpersist()

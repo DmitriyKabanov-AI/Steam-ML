@@ -1,4 +1,4 @@
-"""Run the existing pipeline from Jupyter with persistent stage status and safe cleanup."""
+"""Steam Launch Radar — notebook_workflow. Consolidated from: notebook_workflow(1)."""
 from __future__ import annotations
 
 import fcntl
@@ -13,14 +13,79 @@ from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from getpass import getpass
 from pathlib import Path
+from scripts.common import ART, CORE, RAW, REPORT, ROOT, client
+from scripts import telemetry
 
-from utils.common import ART, CORE, RAW, REPORT, ROOT, client
-from utils import telemetry
+# --- notebook_workflow ---
 
 STATE = ROOT / 'spark-state' / 'notebook-run.json'
 LOCK = STATE.with_suffix('.lock')
 TELEMETRY = ROOT / 'spark-state' / 'compute-telemetry.json'
 STAGES = ('ingest', 'profile', 'transform', 'load', 'genres', 'hit', 'rating', 'evaluate', 'publish', 'cleanup')
+
+
+def configure_resources(*, spark=False, require_disk=True):
+    """Apply CPU limits from this container, validate Spark heap and disk headroom.
+
+    Model hyperparameters, source filters and split boundaries are not changed.
+    RAM preflight is conservative; actual peaks depend on data and other kernels.
+    """
+    import math
+    import re
+    import shlex
+    from scripts.common import GIB, MIB, guard, RESERVE
+
+    resource = telemetry.Resources()
+    _, _, used, free = resource.snapshot()
+    cores = max(1, math.floor(resource.cores or os.cpu_count() or 1))
+    limits = {}
+    for key, default in (("ML_THREADS", 4), ("OMP_NUM_THREADS", 2),
+                         ("OPENBLAS_NUM_THREADS", 2), ("MKL_NUM_THREADS", 2),
+                         ("NUMEXPR_NUM_THREADS", 2)):
+        configured = int(os.getenv(key, str(default)))
+        if configured < 1:
+            raise ValueError(f"{key} must be positive")
+        limits[key] = str(min(configured, cores))
+        os.environ[key] = limits[key]
+    master = os.getenv("SPARK_MASTER", "local[4]")
+    match = re.fullmatch(r"local\[(\*|\d+)(,\d+)?\]", master)
+    if master == "local":
+        master = "local[1]"
+    elif match:
+        workers = cores if match[1] == "*" else min(int(match[1]), cores)
+        if workers < 1:
+            raise ValueError("Spark needs at least one local worker")
+        master = f"local[{workers}{match[2] or ''}]"
+    os.environ["SPARK_MASTER"] = master
+    if spark and resource.limit is not None:
+        tokens = shlex.split(os.getenv("PYSPARK_SUBMIT_ARGS", ""))
+        heap = None
+        for i, token in enumerate(tokens):
+            if token == "--driver-memory" and i + 1 < len(tokens):
+                heap = tokens[i + 1]
+            elif token.startswith("--driver-memory="):
+                heap = token.split("=", 1)[1]
+        if heap is not None:
+            m = re.fullmatch(r"(\d+)([kKmMgGtT])", heap)
+            if not m:
+                raise ValueError(f"Cannot safely parse configured Spark driver memory: {heap}")
+            units = {"k": 1024, "m": MIB, "g": GIB, "t": 1024 * GIB}
+            driver = int(m[1]) * units[m[2].lower()]
+            if driver + int(1.5 * GIB) > resource.limit:
+                raise RuntimeError(
+                    f"Spark driver {heap} leaves less than 1.5 GiB for Python/JVM/container overhead. "
+                    "Adjust SPARK_DRIVER_MEMORY to fit the current notebook limit."
+                )
+    if require_disk:
+        free = guard(128 * MIB)
+    def gib(value):
+        return round(value / GIB, 2) if value is not None else None
+    facts = dict(cpu_quota=resource.cores, cpu_workers=cores,
+                 ram_limit_gib=gib(resource.limit), ram_used_gib=gib(used),
+                 disk_free_gib=gib(free), disk_reserve_gib=gib(RESERVE),
+                 spark_master=master, ml_threads=int(limits["ML_THREADS"]))
+    print(facts)
+    return facts
 
 
 def _now():
@@ -97,6 +162,17 @@ def _env(state):
     scratch.mkdir(parents=True, exist_ok=True)
     env['SPARK_LOCAL_DIRS'] = str(scratch)
     return env
+
+
+def _effective_config_hash(state):
+    from scripts.common import config
+    c = config()
+    c.update(mode=state["mode"], review_snapshot=state["snapshot"] or "",
+             complete_review_coverage=state["coverage"])
+    for key in ("train_end", "valid_end"):
+        if state.get(key):
+            c[key] = state[key]
+    return hashlib.sha256(json.dumps(c, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def _config_hash():
@@ -215,7 +291,7 @@ def _call(module, args, env):
                             stderr=subprocess.STDOUT, text=True, errors='replace',
                             bufsize=1, start_new_session=True)
     import threading
-    from utils.streaming import RESERVE, MIB
+    from scripts.common import RESERVE, MIB
     stopped=threading.Event(); disk_error=[]
     def monitor():
         while not stopped.wait(.5):
@@ -270,9 +346,10 @@ def run(stage):
         if not all(s in state['completed'] for s in STAGES[:index]):
             raise RuntimeError(f'Complete previous stages first: {STAGES[:index]}')
         if index >= 2 and not state['snapshot']:
-            raise ValueError('Verify the review collection cutoff in notebook 02 first.')
-        if index > STAGES.index('transform') and state.get('config_sha256') != _config_hash():
-            raise RuntimeError('Configuration changed after transform. Repeat notebook 02 before training.')
+            raise ValueError('Verify the review collection cutoff in 01_data_preparation.ipynb first.')
+        if index > STAGES.index('transform') and (state.get('config_sha256') != _config_hash() or
+                (state.get('effective_config_sha256') is not None and state['effective_config_sha256'] != _effective_config_hash(state))):
+            raise RuntimeError('Configuration changed after transform. Repeat 01_data_preparation.ipynb before training.')
         state['completed'] = [s for s in state['completed'] if STAGES.index(s) < index]
         state['last_error'] = None
         _write(state)
@@ -291,12 +368,12 @@ def run(stage):
             'ingest': [('scripts.ingest', [])],
             'profile': [('scripts.transform', ['--profile-only'])],
             'transform': [('scripts.transform', ['--skip-profile'])],
-            'load': [('scripts.load_clickhouse', [])],
+            'load': [('scripts.data_store', ['load'])],
             'genres': [('scripts.train', ['--task','genres'])],
             'hit': [('scripts.train', ['--task','hit'])],
             'rating': [('scripts.train', ['--task','rating'])],
-            'evaluate': [('scripts.train', ['--task','finalize']), ('scripts.evaluate', [])],
-            'publish': [('scripts.publish', [])],
+            'evaluate': [('scripts.train', ['--task','finalize']), ('scripts.train', ['--task','evaluate'])],
+            'publish': [('scripts.data_store', ['publish'])],
         }
         try:
             for module, args in commands[stage]:
@@ -309,6 +386,7 @@ def run(stage):
             telemetry.publish(REPORT/'metrics.json', TELEMETRY, run_id, STAGES[:-1])
         if stage == 'transform':
             state['config_sha256'] = _config_hash()
+            state['effective_config_sha256'] = _effective_config_hash(state)
         state['completed'].append(stage)
         state['updated'] = _now()
         _write(state)
@@ -334,7 +412,7 @@ def cleanup_preview():
 
 def serving_check():
     import requests
-    base='http://api:8000'
+    base=os.getenv('RADAR_API_URL','http://api:8000').rstrip('/')
     health=requests.get(base+'/health',timeout=30); health.raise_for_status()
     if not all(health.json().get(k) for k in ('model_ready','prediction_history_ready','local_encoder_ready')):
         raise RuntimeError('Restart API with updated code and publish all artifacts first.')
@@ -346,7 +424,7 @@ def serving_check():
     return health.json()
 
 
-def cleanup(confirm=''):
+def cleanup(confirm='', *, require_analytics=False, allow_future_full_rescan=False):
     """Keep only serving weights, compact history, reports and ClickHouse serving tables."""
     if confirm != 'DELETE DATASETS': raise ValueError('Explicit confirmation required.')
     with _lock():
@@ -355,6 +433,23 @@ def cleanup(confirm=''):
             print('Already cleaned.'); return
         if not all(s in state['completed'] for s in STAGES[:-1]):
             raise RuntimeError('Complete the entire workflow before deleting datasets.')
+        if require_analytics:
+            from scripts.analytics import require_notebooks_complete
+            from scripts.run_steam_refresh import pending_workspaces
+            from scripts.steam_client import BASELINE
+            require_notebooks_complete()
+            for workspace in pending_workspaces():
+                journal = workspace / 'promotion.json'
+                if not journal.is_file() or json.loads(journal.read_text(encoding='utf-8')).get('state') != 'published':
+                    raise RuntimeError(f'Finish/review the Steam candidate {workspace.name} before historical cleanup.')
+            baseline_ready = (BASELINE / "manifest.json").is_file() and all(
+                (BASELINE / name).is_dir() for name in ("labels", "catalog"))
+            if not baseline_ready and not allow_future_full_rescan:
+                raise RuntimeError(
+                    'Persistent legacy baseline is missing. Cleanup would require a future explicit '
+                    'Steam full rescan. Keep the datasets, finish the Steam refresh, or explicitly '
+                    'allow_future_full_rescan=True after reviewing this consequence.'
+                )
         for path in (ART/'bundle.joblib',ART/'prediction_history.parquet',ART/'encoder/modules.json',REPORT/'metrics.json',REPORT/'metrics.md',REPORT/'profile.json',REPORT/'review_dedup.json'):
             if not path.is_file() or path.stat().st_size==0: raise RuntimeError(f'Missing artifact: {path}')
         import pyarrow.parquet as pq
@@ -387,7 +482,7 @@ def cleanup(confirm=''):
 
 def settings():
     """Effective research settings even when Jupyter's inherited .env is sample."""
-    from utils.common import config
+    from scripts.common import config
     state=_read(); c=config(); c.update(mode=state['mode'],review_snapshot=state['snapshot'],complete_review_coverage=state['coverage'])
     for key in ('train_end','valid_end'):
         if state.get(key): c[key]=state[key]
@@ -409,6 +504,6 @@ if __name__=='__main__':
         start(os.getenv('RADAR_MODE','sample'))
     if args.stage=='transform':
         cutoff=os.getenv('REVIEW_SNAPSHOT')
-        if not cutoff: raise ValueError('Airflow requires explicitly verified REVIEW_SNAPSHOT; otherwise use notebook 02.')
+        if not cutoff: raise ValueError('Airflow requires explicitly verified REVIEW_SNAPSHOT; otherwise use 01_data_preparation.ipynb.')
         set_review_policy(cutoff,os.getenv('COMPLETE_REVIEW_COVERAGE','false').lower()=='true',os.getenv('RADAR_TRAIN_END') or None,os.getenv('RADAR_VALID_END') or None)
     run(args.stage)

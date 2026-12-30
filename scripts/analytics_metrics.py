@@ -1,12 +1,12 @@
-"""Pure calculations. No IO, no training or selection on the holdout."""
-
+"""Steam Launch Radar — analytics_metrics. Consolidated from: core."""
 from __future__ import annotations
 
 from typing import Any
-
 import numpy as np
 import pandas as pd
 from sklearn import metrics as sk
+
+# --- core ---
 
 Record = dict[str, Any]
 
@@ -26,6 +26,11 @@ def matrix(df: pd.DataFrame) -> pd.DataFrame:
     x['description_length'] = x['description'].fillna('').str.len()
     for k in CATEGORICAL:
         x[k] = x[k].fillna('').astype(str) if k in x else ''
+    for k in ("windows", "mac", "linux"):
+        if k in x:
+            raw = x[k]
+            normalized = raw.astype(str).str.strip().str.lower().map({"true": 1.0, "false": 0.0, "yes": 1.0, "no": 0.0})
+            x[k] = normalized.fillna(pd.to_numeric(raw, errors="coerce"))
     for k in NUMERIC:
         x[k] = pd.to_numeric(x[k], errors='coerce').astype(float) if k in x else float('nan')
     return x[FEATURES]
@@ -65,7 +70,7 @@ def calibration(y: Any, p: Any, bins: int = 10) -> Record:
 
 def binary(y: Any, p: Any, threshold: float = 0.5) -> Record:
     y, p = vectors(y, p, True)
-    if not 0 <= threshold <= 1:
+    if not 0 <= threshold <= np.nextafter(1.0, np.inf):
         raise ValueError("Invalid threshold")
     z = p >= threshold
     cm = sk.confusion_matrix(y, z, labels=[0, 1])
@@ -168,7 +173,7 @@ def policy(y: Any, p: Any, costs: tuple[float, float] | None) -> Record:
     fp, fn = costs
     if not np.isfinite(costs).all() or min(costs) < 0 or not sum(costs) > 0:
         raise ValueError("Invalid costs")
-    cuts = np.unique(np.r_[0.0, p, 0.5, 1.0])
+    cuts = np.unique(np.r_[0.0, p, 0.5, 1.0, np.nextafter(1.0, np.inf)])
     order = np.argsort(p)
     i = np.searchsorted(p[order], cuts, side="left")
     false_negatives = np.r_[0, np.cumsum(y[order])][i]
@@ -216,7 +221,7 @@ def split(
     df: pd.DataFrame, start: Any, end: Any, stop: Any = None
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     a, b = pd.Timestamp(start), pd.Timestamp(end)
-    d, available = df.release_date, df.label_available
+    d, available = pd.to_datetime(df.release_date), pd.to_datetime(df.label_available)
     if (
         not a < b
         or (stop is not None and b >= pd.Timestamp(stop))
@@ -251,4 +256,30 @@ def aggregate(rows: list[Record]) -> Record:
                 "std": float(np.std(vals, ddof=1)) if len(vals) > 1 else None,
                 "n": len(vals),
             }
+    return out
+
+def prediction_history(row: pd.DataFrame, hist: pd.DataFrame) -> pd.DataFrame:
+    """Apply the exact point-in-time history policy to prospective inference."""
+    if len(row) != 1:
+        raise ValueError("Expected one prediction row")
+    out = row.copy()
+    d = pd.Timestamp(out.iloc[0]["release_date"])
+    release = pd.to_datetime(hist.release_date)
+    available = pd.to_datetime(hist.label_available)
+    prior = hist.loc[release < d].copy()
+    prior["release_date"] = release.loc[prior.index]
+    prior["label_available"] = available.loc[prior.index]
+    def tags(v):
+        return {x.strip().lower() for x in str(v).split(",") if x.strip()} if pd.notna(v) else set()
+    for group in GROUPS:
+        sets = prior[group].map(tags)
+        vals = []
+        for entity in tags(out.iloc[0].get(group, "")):
+            subset = prior.loc[sets.map(lambda items: entity in items)]
+            mature = subset.loc[subset.label_available < d]
+            vals.append((len(subset), mature.rating.mean(), mature.hit.mean(),
+                         (d - subset.release_date.max()).days if len(subset) else np.nan,
+                         int((subset.release_date >= d - pd.Timedelta(days=365)).sum())))
+        for i, suffix in enumerate(("past", "mean_rating", "hit_rate", "days_since", "recent")):
+            out[f"{group}_{suffix}"] = pd.Series([v[i] for v in vals], dtype=float).mean()
     return out

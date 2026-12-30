@@ -1,45 +1,205 @@
-"""Steam Launch Radar: read-only serving API.
-
-Serves the single-page dashboard, the analytics routes (attached from
-utils.analytics.api as /api/v1/*, /ready, /metrics) and the original
-mart/search/live-scoring endpoints. No training and no writes at request time.
-
-Frontend contract (frontend/src):
-  GET  /health                      -> {status, model_ready, prediction_history_ready, local_encoder_ready}
-  GET  /dashboard/overview          -> live counts + profile.json + review_policy.json + label_summary
-  GET  /dashboard/market            -> {annual, genres, saturation, developers}
-  GET  /dashboard/search-bounds     -> {min_year, max_year}   (year-picker bounds)
-  GET  /dashboard/metrics           -> docs/reports/metrics.json
-  GET  /dashboard/shap/{task}       -> docs/reports/shap_{task}.png
-  GET  /search?q=&k=  /lookup?q=&k=  /similar/{app_id}?k=
-  POST /predict                     -> hit probability, Wilson interval, rating, genres, SHAP
-  GET  /trends  /developers         -> legacy mart endpoints
-
-Run: uvicorn scripts.api:app --host 0.0.0.0 --port 8000
-"""
-
+"""Steam Launch Radar — api. Consolidated from: api(8), api(9)."""
 from __future__ import annotations
 
+import re
+from functools import lru_cache
+from hashlib import sha256
+from pathlib import Path
+from typing import Any, Literal
+from fastapi import APIRouter, FastAPI, Query, Request, HTTPException
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, PlainTextResponse, FileResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from scripts.analytics import is_demo, read, store, work
 import calendar
+from contextlib import closing
 import json
 import math
 import traceback
 from datetime import date
-from functools import lru_cache
-from pathlib import Path
-from typing import Any
-
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from scripts.analytics_metrics import CATEGORICAL, FEATURES, matrix, prediction_history
+from scripts.common import ART, REPORT, ROOT, client, config
+from scripts.data_store import encoder, examples as catalog_examples, lookup_query, search as vector_search
 
-from utils.analytics.api import attach
-from utils.analytics.core import FEATURES, matrix
-from utils.common import ART, REPORT, ROOT, client, config
-from utils.search import encoder, examples as catalog_examples, lookup_query, search as vector_search
+# --- api(8) ---
+
+Task = Literal["hit", "rating", "genre", "retrieval", "clustering", "market"]
+Data = dict[str, Any]
+
+
+class Summary(BaseModel):
+    run_id: str
+    source: Literal["project", "synthetic"]
+    dataset_version: str
+    started_at: str
+    finished_at: str
+
+
+class Snapshot(Summary):
+    model_config = ConfigDict(extra="allow")
+    schema_version: Literal[1]
+    models: dict[str, Data]
+    charts: list[Data]
+    config: Data
+    backtest: Data
+    forecast: dict[str, list[Data]]
+    drift: list[Data]
+    events: list[Data]
+    dq: Data
+
+
+class Page(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[Data]
+
+
+class AnalyticsError(Exception):
+    def __init__(self, status: int, code: str, detail: str):
+        self.status = status
+        self.code = code
+        self.detail = detail
+
+
+@lru_cache(maxsize=6)
+def _load(path: Path, stamp: int, size: int) -> Data:
+    if size > 32 * 1024**2:
+        raise ValueError("Snapshot too large")
+    return Snapshot.model_validate(read(path)).model_dump()
+
+
+@lru_cache(maxsize=2)
+def _fingerprint(path: Path, stamp: int) -> str:
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def snapshot(run_id: str | None = None) -> Data:
+    try:
+        current = run_id is None
+        if current:
+            run_id = read(store() / "latest.json")["run_id"]
+        if not isinstance(run_id, str) or not re.fullmatch("[0-9a-f]{32}", run_id):
+            raise AnalyticsError(404, "unknown_run", "Расчёт не найден")
+        path = store() / "runs" / f"{run_id}.json"
+        stat = path.stat()
+        r = _load(path, stat.st_mtime_ns, stat.st_size)
+        if r["run_id"] != run_id or (r["source"] == "synthetic") != is_demo():
+            raise ValueError("Source mismatch")
+        if current and not is_demo():
+            manifest = work() / "metrics.json"
+            if r.get("report_version") != _fingerprint(manifest, manifest.stat().st_mtime_ns):
+                raise AnalyticsError(409, "stale", "Опубликован другой отчёт. Пересчитайте аналитику.")
+        return r
+    except FileNotFoundError as ex:
+        raise AnalyticsError(404, "not_available", "Нет расчёта. Выполните ноутбук 06.") from ex
+    except (OSError, ValueError, TypeError, KeyError) as ex:
+        raise AnalyticsError(503, "invalid_snapshot", "Не удалось прочитать отчёт") from ex
+
+
+def page(items: list[Data], limit: int, offset: int) -> Page:
+    return Page(total=len(items), limit=limit, offset=offset, items=items[offset : offset + limit])
+
+
+def attach(app: FastAPI) -> None:
+    router = APIRouter(prefix="/api/v1", tags=["Аналитика"])
+
+    @app.exception_handler(AnalyticsError)
+    async def known(request: Request, exc: AnalyticsError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status,
+            content={"error": {"code": exc.code, "message": exc.detail}, "detail": exc.detail},
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid(request: Request, exc: RequestValidationError) -> Any:
+        if not request.url.path.startswith("/api/v1/"):
+            return await request_validation_exception_handler(request, exc)
+        return await known(
+            request, AnalyticsError(422, "invalid_parameters", "Проверьте параметры запроса")
+        )
+
+    @router.get("/health")
+    def live() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.get("/ready", tags=["Аналитика"])
+    @router.get("/ready")
+    def ready() -> Data:
+        try:
+            r = snapshot()
+        except AnalyticsError as exc:
+            raise AnalyticsError(503, "not_ready", exc.detail) from exc
+        return dict(status="ready", run_id=r["run_id"], source=r["source"])
+
+    @app.get("/metrics", response_class=PlainTextResponse, tags=["Аналитика"])
+    def counters() -> str:
+        try:
+            r = snapshot()
+            count = len(r["models"]) - int("hit_distribution" in r["models"])
+            ok = 1
+        except AnalyticsError:
+            ok = count = 0
+        return f"# TYPE radar_analytics_ready gauge\nradar_analytics_ready {ok}\n# TYPE radar_analytics_models gauge\nradar_analytics_models {count}\n"
+
+    @router.get("/runs", response_model=Page)
+    def runs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0, le=1000000)) -> Page:
+        paths = sorted((store() / "runs").glob("*.json"), key=lambda p: p.stat().st_mtime_ns, reverse=True)
+        items = [
+            Summary.model_validate(snapshot(p.stem)).model_dump() for p in paths[offset : offset + limit]
+        ]
+        return Page(total=len(paths), limit=limit, offset=offset, items=items)
+
+    @router.get("/metrics", response_model=Snapshot)
+    def latest() -> Data:
+        return snapshot()
+
+    @router.get("/metrics/{run_id}", response_model=Snapshot)
+    def metrics(run_id: str) -> Data:
+        return snapshot(run_id)
+
+    @router.get("/models")
+    def models(task: Task | None = None, run_id: str | None = None) -> dict[str, Data]:
+        return {
+            k: v
+            for k, v in snapshot(run_id)["models"].items()
+            if k != "hit_distribution" and (not task or k.startswith(task + "_"))
+        }
+
+    @router.get("/forecast", response_model=Page)
+    def forecasts(
+        task: Literal["hit", "rating"] = "hit",
+        limit: int = Query(10, ge=1, le=100),
+        offset: int = Query(0, ge=0, le=1000000),
+        run_id: str | None = None,
+    ) -> Page:
+        """Largest observed holdout errors. Live scoring continues at POST /predict."""
+        return page(snapshot(run_id)["forecast"][task], limit, offset)
+
+    @router.get("/features")
+    def features(task: Literal["hit", "rating"] = "hit", run_id: str | None = None) -> Data:
+        row = snapshot(run_id)["models"]["hit_calibrated" if task == "hit" else "rating_model"]
+        return {key: row[key] for key in ("feature_importance", "segments", "shap_n")}
+
+    @router.get("/drift")
+    def drift(run_id: str | None = None) -> list[Data]:
+        return snapshot(run_id)["drift"]
+
+    @router.get("/dq")
+    def dq(run_id: str | None = None) -> Data:
+        return snapshot(run_id)["dq"]
+
+    @router.get("/backtest")
+    def backtest(run_id: str | None = None) -> Data:
+        return snapshot(run_id)["backtest"]
+
+    app.include_router(router)
+
+# --- api(9) ---
 
 FRONTEND = ROOT / "frontend"
 BUNDLE = ART / "bundle.joblib"
@@ -53,15 +213,27 @@ attach(app)  # /api/v1/*, /ready, /metrics
 @app.exception_handler(Exception)
 async def unhandled(request: Request, exc: Exception) -> JSONResponse:
     traceback.print_exc()
-    return JSONResponse(status_code=500, content={"error": {"code": "internal", "message": str(exc)}})
+    return JSONResponse(status_code=500, content={"error": {"code": "internal", "message": "Internal server error"}})
 
 
 # --- serving artifacts ------------------------------------------------------
 
 
 @lru_cache(maxsize=1)
+def _load_bundle(path: Path, mtime: int, size: int) -> dict[str, Any]:
+    return joblib.load(path)
+
 def bundle() -> dict[str, Any]:
-    return joblib.load(BUNDLE)
+    stat = BUNDLE.stat()
+    return _load_bundle(BUNDLE, stat.st_mtime_ns, stat.st_size)
+
+@lru_cache(maxsize=1)
+def _load_history(path: Path, mtime: int, size: int) -> pd.DataFrame:
+    return pd.read_parquet(path)
+
+def history_frame() -> pd.DataFrame:
+    stat = HISTORY.stat()
+    return _load_history(HISTORY, stat.st_mtime_ns, stat.st_size)
 
 
 @app.get("/health")
@@ -80,16 +252,21 @@ def health() -> dict[str, Any]:
 class PredictIn(BaseModel):
     description: str = ""
     genres: str = ""
-    price: float = 0.0
+    price: float = Field(0.0, ge=0, allow_inf_nan=False)
     developers: str = ""
     publishers: str = ""
     categories: str = ""
     languages: str = ""
-    required_age: float = 0.0
+    required_age: float = Field(0.0, ge=0, le=120, allow_inf_nan=False)
     windows: bool = True
     mac: bool = False
     linux: bool = False
     release_date: str = Field(default_factory=lambda: date.today().isoformat())
+
+    @field_validator("release_date")
+    @classmethod
+    def valid_release_date(cls, value: str) -> str:
+        return date.fromisoformat(value).isoformat()
 
 
 def wilson(p: float, n: int, z: float = 1.959963984540054) -> tuple[float, float]:
@@ -103,7 +280,7 @@ def wilson(p: float, n: int, z: float = 1.959963984540054) -> tuple[float, float
 
 @app.post("/predict")
 def predict(body: PredictIn) -> dict[str, Any]:
-    if not BUNDLE.is_file():
+    if not all(p.is_file() for p in (BUNDLE, HISTORY, ENCODER_OK)):
         raise HTTPException(503, "Модель не опубликована: запустите обучение и публикацию артефактов")
     b = bundle()
     row = pd.DataFrame(
@@ -124,35 +301,29 @@ def predict(body: PredictIn) -> dict[str, Any]:
             }
         ]
     )
-    x = matrix(row)
+    x = matrix(prediction_history(row, history_frame()))
     raw = b["classifier"].predict(x, prediction_type="RawFormulaVal").reshape(-1, 1)
     hit = float(b["calibrator"].predict_proba(raw)[0, 1])
     rating = float(np.clip(b["regressor"].predict(x)[0], 0.0, 1.0))
-    low, high = wilson(hit, (b.get("config") or {}).get("hit_min_reviews", 500))
-
+    # The hit probability is calibrated per game, not a binomial sample of 500 reviews.
+    # No defensible uncertainty interval is available from the saved model.
     genres: list[str] = []
-    try:
-        pred = np.asarray(b["genre_model"].predict([body.description])).reshape(-1)
-        genres = [str(t) for t, v in zip(b["genre_labels"], pred) if v]
-    except Exception:
-        pass
+    pred = np.asarray(b["genre_model"].predict(encoder().encode(
+        [body.description], normalize_embeddings=True))).reshape(-1)
+    genres = [str(t) for t, v in zip(b["genre_labels"].classes_, pred) if v]
 
-    shap: dict[str, Any] = {}
-    try:
-        sv = np.asarray(b["classifier"].get_feature_importance(type="ShapValues", data=x))[0]
-        base, contrib = float(sv[-1]), sv[:-1]
-        top = sorted(zip(FEATURES, contrib), key=lambda kv: -abs(kv[1]))[:10]
-        shap = {"base_value": base, "values": {f: float(v) for f, v in top}}
-    except Exception:
-        pass
-
+    from catboost import Pool
+    def factors(model):
+        sv = np.asarray(model.get_feature_importance(data=Pool(x, cat_features=CATEGORICAL), type="ShapValues"))[0]
+        top = sorted(zip(FEATURES, sv[:-1]), key=lambda kv: -abs(kv[1]))[:10]
+        return float(sv[-1]), [{"feature": f, "shap": float(v)} for f, v in top]
+    base, hit_factors = factors(b["classifier"])
+    _, rating_factors = factors(b["regressor"])
     return {
-        "hit_probability": hit,
-        "wilson_low": low,
-        "wilson_high": high,
-        "rating": rating,
-        "genres": genres,
-        "shap": shap,
+        "hit_probability": hit, "wilson_low": None, "wilson_high": None,
+        "rating": rating, "genres": genres,
+        "hit_factors": hit_factors, "rating_factors": rating_factors,
+        "shap": {"base_value": base, "values": {r["feature"]: r["shap"] for r in hit_factors}},
     }
 
 
@@ -172,16 +343,22 @@ def _expand_bound(key: str | None, is_start: bool) -> date | None:
             y, m = int(parts[0]), int(parts[1])
             return date(y, m, 1) if is_start else date(y, m, calendar.monthrange(y, m)[1])
         return date.fromisoformat(str(key))
-    except ValueError:
-        return None
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid date range") from exc
 
 
 def _min_sim(value: str | None) -> float | None:
     """Accepts '0.2' or percent '20'."""
     if value in (None, ""):
         return None
-    v = float(value)
-    return v / 100.0 if v > 1 else v
+    try:
+        v = float(value)
+        v = v / 100.0 if v > 1 else v
+        if not math.isfinite(v) or not 0 <= v <= 1:
+            raise ValueError
+        return v
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid similarity threshold") from exc
 
 
 @app.get("/search")
@@ -194,9 +371,9 @@ def search_games(
     min_similarity: str | None = Query(None),
 ) -> list[dict[str, Any]]:
     vec = encoder().encode([q], normalize_embeddings=True)[0]
-    return list(
-        vector_search(
-            client(),
+    with closing(client()) as ch:
+        return list(vector_search(
+            ch,
             vec,
             k=k,
             date_from=_expand_bound(from_, True),
@@ -215,8 +392,9 @@ def lookup(
     to: str | None = Query(None),
     genres: str | None = Query(None),
 ) -> list[dict[str, Any]]:
-    return lookup_query(
-        client(),
+    with closing(client()) as ch:
+        return lookup_query(
+        ch,
         q,
         k=k,
         date_from=_expand_bound(from_, True),
@@ -234,25 +412,16 @@ def similar(
     genres: str | None = Query(None),
     min_similarity: str | None = Query(None),
 ) -> list[dict[str, Any]]:
-    ch = client()
-    rows = ch.query(
-        "SELECT embedding FROM marts.embeddings WHERE app_id = {a:UInt64}",
-        parameters={"a": app_id},
-    ).result_rows
-    if not rows:
-        raise HTTPException(404, "Игра не найдена в поисковом индексе")
-    return list(
-        vector_search(
-            ch,
-            rows[0][0],
-            k=k,
-            exclude=app_id,
-            date_from=_expand_bound(from_, True),
-            date_to=_expand_bound(to, False),
-            genres=genres,
-            min_similarity=_min_sim(min_similarity),
-        )
-    )
+    if not 0 < app_id < 2**64:
+        raise HTTPException(422, "Invalid app_id")
+    with closing(client()) as ch:
+        rows = ch.query("SELECT embedding FROM marts.embeddings WHERE app_id = {a:UInt64}",
+                        parameters={"a": app_id}).result_rows
+        if not rows:
+            raise HTTPException(404, "Игра не найдена в поисковом индексе")
+        return vector_search(ch, rows[0][0], k=k, exclude=app_id,
+            date_from=_expand_bound(from_, True), date_to=_expand_bound(to, False),
+            genres=genres, min_similarity=_min_sim(min_similarity))
 
 
 @app.get("/dashboard/search-examples")
@@ -268,27 +437,44 @@ def search_examples(
     `seed` changes on every UI refresh click, so the shuffle button gets new examples.
     """
     try:
-        return catalog_examples(
-            client(),
+        with closing(client()) as ch:
+            return catalog_examples(
+            ch,
             date_from=_expand_bound(from_, True),
             date_to=_expand_bound(to, False),
             genres=genres,
             seed=seed,
             n=n,
         )
+    except HTTPException:
+        raise
     except Exception as exc:
-        raise HTTPException(503, f"ClickHouse недоступен или запрос не выполнен: {exc}") from exc
+        raise HTTPException(503, "ClickHouse недоступен или запрос не выполнен") from exc
 
 
 # --- ClickHouse helpers -----------------------------------------------------
 
 
+def _json_safe(value):
+    """Distinguish unavailable measurements from real zero; never emit NaN/Inf."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_json_safe(v) for v in value]
+    return value
+
+
 def ch_rows(sql: str, parameters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     try:
         # named_results() returns a GENERATOR in clickhouse-connect: materialize it.
-        return list(client().query(sql, parameters=parameters or {}).named_results())
+        with closing(client()) as ch:
+            return _json_safe(list(ch.query(sql, parameters=parameters or {}).named_results()))
+    except HTTPException:
+        raise
     except Exception as exc:
-        raise HTTPException(503, f"ClickHouse недоступен или запрос не выполнен: {exc}") from exc
+        raise HTTPException(503, "ClickHouse недоступен или запрос не выполнен") from exc
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -332,7 +518,7 @@ def search_bounds() -> dict[str, Any]:
             )
             if rows:
                 lo, hi = rows[0].get("min_year"), rows[0].get("max_year")
-                if lo is not None and hi is not None:
+                if lo is not None and hi is not None and 1900 <= int(lo) <= int(hi):
                     return {"min_year": int(lo), "max_year": int(hi)}
         except Exception:
             continue
@@ -359,21 +545,23 @@ def dashboard_overview() -> dict[str, Any]:
     members = profile.get("members") or []
     dates = profile.get("games_dates") or games.get("dates") or {}
 
-    stats: dict[str, Any] = {"core_games": None, "hits": 0, "unknown_label_games": None, "indexed_games": None}
+    summary = profile.get("label_summary") or {}
+    stats: dict[str, Any] = {"core_games": None, "hits": None, "unknown_label_games": summary.get("unknown_label_games"), "indexed_games": None}
     try:
         stats.update(
             ch_rows(
-                "SELECT count() AS core_games, sum(hit) AS hits, "
-                "countIf(hit IS NULL) AS unknown_label_games FROM core.games"
+                "SELECT count() AS core_games, sum(hit) AS hits, avg(rating) AS mean_rating, sum(n_reviews) AS label_reviews FROM core.games"
             )[0]
         )
         stats["indexed_games"] = ch_rows("SELECT count() AS indexed_games FROM marts.embeddings")[0]["indexed_games"]
-    except HTTPException:
+    except (HTTPException, IndexError, KeyError):
         pass
 
     return {
         "core_games": stats["core_games"],
-        "hits": stats["hits"] or 0,
+        "hits": stats["hits"],
+        "mean_rating": stats.get("mean_rating") if stats.get("mean_rating") is not None and math.isfinite(stats["mean_rating"]) else None,
+        "label_reviews": stats.get("label_reviews"),
         "indexed_games": stats["indexed_games"],
         "source_game_rows": games.get("rows"),
         "review_rows": sum(int(m.get("rows") or 0) for m in members) or reviews.get("rows"),
@@ -384,10 +572,11 @@ def dashboard_overview() -> dict[str, Any]:
         "last_release": dates.get("max"),
         "unknown_label_games": stats["unknown_label_games"],
         "label_summary": {
-            "review_snapshot": policy.get("cutoff") or c.get("review_snapshot"),
-            "complete_review_coverage": policy.get("complete_coverage", c.get("complete_review_coverage")),
-            "horizon_days": c.get("horizon_days"),
-            "mode": c.get("mode"),
+            **summary,
+            "review_snapshot": summary.get("review_snapshot") or policy.get("cutoff") or c.get("review_snapshot"),
+            "complete_review_coverage": summary.get("complete_review_coverage", policy.get("complete_coverage", c.get("complete_review_coverage"))),
+            "horizon_days": summary.get("horizon_days", c.get("horizon_days")),
+            "mode": summary.get("mode", c.get("mode")),
         },
     }
 
@@ -436,7 +625,12 @@ def dashboard_metrics() -> dict[str, Any]:
     p = REPORT / "metrics.json"
     if not p.is_file():
         raise HTTPException(404, "Нет опубликованных метрик (запустите ноутбук аналитики)")
-    return json.loads(p.read_text(encoding="utf-8"))
+    data = json.loads(p.read_text(encoding="utf-8"))
+    metrics = data.get("metrics") if isinstance(data.get("metrics"), dict) else dict(data)
+    if "spark" in data and "spark" not in metrics:
+        metrics["spark"] = data["spark"]
+    return _json_safe({**data, "metrics": metrics,
+            "shap": {task: (REPORT / f"shap_{task}.png").is_file() for task in ("hit", "rating")}})
 
 
 @app.get("/dashboard/shap/{task}")
@@ -491,10 +685,11 @@ def index():
 
 @app.get("/{full_path:path}", include_in_schema=False)
 def spa(full_path: str):
-    root = FRONTEND.resolve()
-    for base in (FRONTEND / "dist", FRONTEND / "src"):
+    if full_path.startswith(("api/", "dashboard/", "similar/")):
+        raise HTTPException(404, "Unknown API route")
+    for base in (FRONTEND / "dist",):
         candidate = (base / full_path).resolve()
-        if candidate.is_file() and root in candidate.parents:
+        if candidate.is_file() and base.resolve() in candidate.parents:
             return FileResponse(candidate)
     p = _index()
     return FileResponse(p) if p else _no_frontend()

@@ -1,28 +1,139 @@
-"""Read every CSV member in bounded full-column Parquet chunks; Spark profiles and projects each chunk."""
+"""Steam Launch Radar — ingest. Consolidated from: remote_zip(1), ingest(1)."""
 from __future__ import annotations
+
+import io
+import os
+import re
+import socket
+import time
+from contextlib import contextmanager
+from urllib.parse import urlparse
 import csv
 import hashlib
-import io
 import json
-import os
 import shutil
-import time
 import zipfile
 from collections import Counter
 from pathlib import Path
-
 import pyarrow as pa
 import pyarrow.csv as pacsv
 import pyarrow.parquet as pq
-import requests
-from huggingface_hub import HfApi, hf_hub_download
-from pyspark import StorageLevel
-from pyspark.sql import functions as F
-from utils.common import RAW, REPORT, config
-from utils.remote_zip import RemoteZip, ipv4_requests, signed_archive_url
-from utils.streaming import (ALIASES, BUCKETS, FALLBACK, GIB, MIB, MANIFEST, PRIMARY,
-                             PRIMARY_MEMBER, STREAM, atomic_json, games_normalized,
-                             guard, q, resolve, review_normalized, spark_session)
+from scripts.common import RAW, REPORT, config, ALIASES, BUCKETS, FALLBACK, GIB, MIB, MANIFEST, PRIMARY, PRIMARY_MEMBER, STREAM, atomic_json, games_normalized, guard, q, resolve, review_normalized, spark_session
+from scripts import telemetry
+
+# --- remote_zip ---
+
+@contextmanager
+def ipv4_requests():
+    from urllib3.util import connection as urllib3_connection
+    original = urllib3_connection.allowed_gai_family
+    urllib3_connection.allowed_gai_family = lambda: socket.AF_INET
+    try:
+        yield
+    finally:
+        urllib3_connection.allowed_gai_family = original
+
+def signed_archive_url(dataset):
+    import requests
+    # The legacy API returns a redirect to the signed archive. Do not print it.
+    username = os.environ.get('KAGGLE_USERNAME') or ''
+    key = os.environ.get('KAGGLE_KEY') or ''
+    if not username or not key:
+        raise ValueError('Missing Kaggle credentials.')
+    endpoint = 'https://www.kaggle.com/api/v1/datasets/download/' + dataset
+    try:
+        with requests.get(endpoint, auth=(username,key), stream=True,
+                          allow_redirects=False, timeout=(15,60)) as response:
+            if response.status_code not in (301,302,303,307,308):
+                raise RuntimeError(f'Kaggle archive endpoint returned HTTP {response.status_code}; expected a redirect.')
+            target = response.headers.get('Location','')
+    except requests.RequestException as exc:
+        raise RuntimeError(f'Kaggle connection failed: {type(exc).__name__}') from None
+    u = urlparse(target)
+    if u.scheme != 'https' or u.hostname != 'storage.googleapis.com':
+        raise RuntimeError('Unexpected archive host; stopped without following the redirect.')
+    return target
+
+
+class RemoteZip(io.BufferedIOBase):
+    """Seekable HTTP Range reader; one bounded block in RAM, no local ZIP."""
+    def __init__(self, url, session, callback=lambda:None, block=16*MIB):
+        super().__init__()
+        if not isinstance(block, int) or not 1 <= block <= 128*MIB:
+            raise ValueError("Invalid range block size")
+        self.url, self.session, self.callback, self.block = url, session, callback, block
+        self.pos, self.bytes_received, self.cache_start = 0, 0, -1
+        self.cache, self.total, self.etag = b'', None, None
+        self._fetch(0, 0)
+
+    def _fetch(self, start, end):
+        import requests
+        for attempt in range(4):
+            try:
+                self.callback()
+                headers={'Range':f'bytes={start}-{end}','Accept-Encoding':'identity'}
+                if self.etag:
+                    headers['If-Match'] = self.etag
+                with self.session.get(self.url, headers=headers, stream=True,
+                                      allow_redirects=False, timeout=(15,90)) as response:
+                    if response.status_code in (408,429,500,502,503,504):
+                        raise requests.ConnectionError(f'HTTP {response.status_code}')
+                    if response.status_code != 206:
+                        raise RuntimeError(f'Archive requires HTTP Range (206), received {response.status_code}. No full ZIP downloaded.')
+                    match = re.fullmatch(r'bytes (\d+)-(\d+)/(\d+)',response.headers.get('Content-Range',''))
+                    if not match or (int(match[1]), int(match[2])) != (start,end):
+                        raise RuntimeError('Unexpected Content-Range; refusing incorrect archive bytes.')
+                    total = int(match[3]); etag = response.headers.get('ETag')
+                    if self.total is not None and total != self.total:
+                        raise RuntimeError('Archive size changed during download.')
+                    if self.etag and etag and etag != self.etag:
+                        raise RuntimeError('Archive revision changed during download.')
+                    if response.headers.get('Content-Encoding','identity').lower() != 'identity':
+                        raise RuntimeError('Unexpected content encoding for range response.')
+                    self.total, self.etag = total, etag or self.etag
+                    buf = bytearray()
+                    for part in response.iter_content(chunk_size=MIB):
+                        buf.extend(part)
+                        self.bytes_received += len(part)
+                        self.callback()
+                        if len(buf) > end-start+1:
+                            raise RuntimeError('Range response exceeded requested size.')
+                    if len(buf) != end-start+1:
+                        raise requests.ConnectionError('Incomplete range response')
+                    return bytes(buf)
+            except requests.RequestException as exc:
+                if attempt == 3:
+                    raise RuntimeError(f'Archive range failed after 4 attempts: {type(exc).__name__}') from None
+                print(f'Network retry {attempt+1}/3 ({type(exc).__name__})', flush=True)
+                time.sleep(2**attempt)
+        raise RuntimeError('Unreachable')
+
+    def readable(self): return True
+    def seekable(self): return True
+    def tell(self): return self.pos
+    def seek(self, offset, whence=0):
+        if whence not in (0,1,2): raise ValueError('Invalid whence')
+        p = offset + (self.pos if whence==1 else self.total if whence==2 else 0)
+        if p < 0: raise ValueError('Negative seek')
+        self.pos = p
+        return p
+    def read(self, n=-1):
+        remaining = max(0,self.total-self.pos)
+        n = remaining if n is None or n < 0 else min(n,remaining)
+        if n > 128*MIB:
+            raise RuntimeError('Refusing unbounded archive read.')
+        result = bytearray()
+        while n:
+            if not self.cache_start <= self.pos < self.cache_start+len(self.cache):
+                start = self.pos//self.block*self.block
+                self.cache = self._fetch(start,min(start+self.block,self.total)-1)
+                self.cache_start = start
+            offset = self.pos-self.cache_start
+            take = min(n,len(self.cache)-offset)
+            result.extend(self.cache[offset:offset+take]); self.pos += take; n -= take
+        return bytes(result)
+
+# --- ingest ---
 
 # 4 parser batches, roughly 256 MiB uncompressed CSV per transient Parquet.
 BLOCK = 64*MIB
@@ -32,11 +143,15 @@ HF_REPO='FronkonGames/steam-games-dataset'
 
 
 def fetch_games():
+    from huggingface_hub import HfApi, hf_hub_download
     api=HfApi()
     pin=STREAM/'games_source.json'
     previous=json.loads(pin.read_text()) if pin.exists() else None
+    requested_revision = config()['hf_revision']
+    if previous and requested_revision and previous['games_revision'] != requested_revision:
+        raise ValueError('Requested metadata revision differs from pinned checkpoints')
     local_revisions=[p.name for p in (RAW/'games').glob('*') if p.is_dir() and len(p.name)==40 and all(c in '0123456789abcdef' for c in p.name) and any(p.rglob('*.parquet'))]
-    revision=(previous['games_revision'] if previous else (config()['hf_revision'] or (local_revisions[0] if len(local_revisions)==1 else api.dataset_info(HF_REPO, revision='refs/convert/parquet').sha)))
+    revision=(previous['games_revision'] if previous else (requested_revision or (local_revisions[0] if len(local_revisions)==1 else api.dataset_info(HF_REPO, revision='refs/convert/parquet').sha)))
     files=sorted(p for p in api.list_repo_files(HF_REPO,repo_type='dataset',revision=revision) if p.endswith('.parquet'))
     if not files: raise RuntimeError('No real game Parquet files found')
     if previous and previous['games_files']!=files: raise RuntimeError('Pinned game source changed')
@@ -50,6 +165,8 @@ def fetch_games():
 
 
 def profile_games(s, manifest):
+    from pyspark import StorageLevel
+    from pyspark.sql import functions as F
     df=s.read.parquet(*[str(RAW/'games'/manifest['games_revision']/p) for p in manifest['games_files']])
     counts=df.agg(F.count('*').alias('rows'),*[F.sum(F.when(q(c).isNull(),1).otherwise(0)).alias(f'n{i}') for i,c in enumerate(df.columns)]).first().asDict()
     g=games_normalized(df)
@@ -63,6 +180,8 @@ def profile_games(s, manifest):
 
 
 def inspect_chunk(s, path, mapping, release, main, destination):
+    from pyspark import StorageLevel
+    from pyspark.sql import functions as F
     df=s.read.parquet(str(path)).persist(StorageLevel.MEMORY_AND_DISK)
     normalized=None
     try:
@@ -196,10 +315,10 @@ def scan_member(s, archive, info, remote, dataset, release, games_revision):
     finally: remote.callback=old_callback
 
 
-from utils import telemetry
 
 @telemetry.measured('source_scan','Сканирование и профилирование источников','source')
 def main():
+    import requests
     c=config()
     if c['review_dataset']!=PRIMARY: raise ValueError('Primary training source must be kieranpoc/steam-reviews; other sources are profiled separately.')
     STREAM.mkdir(parents=True,exist_ok=True); REPORT.mkdir(parents=True,exist_ok=True)

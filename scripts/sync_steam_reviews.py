@@ -1,4 +1,4 @@
-"""Incremental Steam update. Stages are isolated from the published v1 models."""
+"""Steam Launch Radar — sync_steam_reviews. Consolidated from: sync_steam_reviews(1)."""
 from __future__ import annotations
 
 import argparse
@@ -7,22 +7,22 @@ import os
 import shutil
 import sqlite3
 import time
+import math
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from scripts.common import ROOT, CORE, RAW, ART, REPORT, client, config, guard, MIB, GIB, atomic_json
+from scripts import telemetry
+from scripts.notebook_workflow import _lock, serving_check
+from scripts.steam_client import SteamReviews, SteamUnavailable, SteamEmptyResponse, SteamDataMismatch, timestamp, BASELINE, retain_baseline, save_counts, reuse_counts, record_complete
 
-from utils.common import ROOT, CORE, RAW, ART, REPORT, client, config
-from utils import telemetry
-from utils.notebook_workflow import _lock, serving_check
-from utils.streaming import guard, MIB, GIB, atomic_json
-from utils.steam_api import SteamReviews, SteamUnavailable, SteamEmptyResponse, SteamDataMismatch, timestamp
-from utils.steam_refresh_state import BASELINE, retain_baseline, save_counts, reuse_counts, record_complete
+# --- sync_steam_reviews ---
 
 BASE = ROOT/'data/steam_update'
 LEGACY_CUTOFF = '2023-11-03'
 LEGACY_LAST_RELEASE = '2022-11-03'
 HORIZON = 90
-REPORT_FILES = ('metrics.json','metrics.md','shap_hit.png','shap_rating.png','profile.json','steam_update.json')
+REPORT_FILES = ('metrics.json','metrics.md','shap_hit.png','shap_rating.png','profile.json','steam_update.json','review_policy.json')
 ART_FILES = ('bundle.joblib','prediction_history.parquet','encoder')
 TABLES = [('core.games','core.games_steam_next'),('marts.embeddings','marts.embeddings_steam_next')]
 
@@ -33,7 +33,9 @@ def now(): return datetime.now(timezone.utc).isoformat()
 def paths(asof):
     day = date.fromisoformat(asof)
     if day >= datetime.now(timezone.utc).date(): raise ValueError('Use a completed UTC day, not today/future')
-    return BASE/day.isoformat()
+    work = BASE/day.isoformat()
+    if work.is_symlink() or work.resolve().parent != BASE.resolve(): raise ValueError("Unsafe workspace")
+    return work
 
 
 def read(p): return json.loads(p.read_text(encoding='utf-8'))
@@ -55,7 +57,7 @@ def prepare(w, full_rescan=False):
     import pyarrow.dataset as ds
     from huggingface_hub import HfApi, hf_hub_download
     from pyspark.sql import functions as F
-    from utils.streaming import spark_session, games_normalized
+    from scripts.common import spark_session, games_normalized
     day=date.fromisoformat(w.name)
     if day <= date.fromisoformat(LEGACY_CUTOFF): raise ValueError('Cutoff must extend the historical run')
     if (w/'manifest.json').exists():
@@ -112,7 +114,11 @@ def prepare(w, full_rescan=False):
     finally: s.stop()
     cat=ds.dataset(w/'all_catalog',format='parquet').to_table(columns=['app_id','release_date']).to_pandas()
     cat.release_date=pd.to_datetime(cat.release_date)
-    selected=cat if full_rescan else cat[cat.release_date>pd.Timestamp(LEGACY_LAST_RELEASE)]
+    if full_rescan:
+        selected = cat
+    else:
+        legacy_ids = ds.dataset(w/'legacy_labels', format='parquet').to_table(columns=['app_id']).to_pandas().app_id
+        selected = cat[(cat.release_date > pd.Timestamp(LEGACY_LAST_RELEASE)) & ~cat.app_id.isin(legacy_ids)]
     end=day+timedelta(days=1)
     with closing(connect(w)) as db:
         db.execute('CREATE TABLE IF NOT EXISTS queue(app_id INTEGER PRIMARY KEY,release_date TEXT NOT NULL,start_ts INTEGER NOT NULL,end_ts INTEGER NOT NULL,n_reviews INTEGER,n_positive INTEGER,observed_at TEXT,error TEXT)')
@@ -214,8 +220,8 @@ def _features(w):
     """Spark builds updated labels and point-in-time features without reading raw reviews."""
     import pandas as pd
     from pyspark.sql import functions as F, types as T
-    from utils.streaming import spark_session
-    from utils.history import spark_history
+    from scripts.common import spark_session
+    from scripts.common import spark_history
     m=manifest(w); c=research_config(w); guard(512*MIB)
     if (w/'promotion.json').exists(): raise RuntimeError('Publication journal exists')
     for name in ('trained.json','staged.json','reports/steam_update.json'):
@@ -261,6 +267,7 @@ def _features(w):
         profile=read(REPORT/'profile.json') if (REPORT/'profile.json').exists() else {}
         profile['label_summary']=summary; profile['steam_update']=r
         atomic_json(reports/'profile.json',profile); atomic_json(reports/'steam_update.json',r)
+        atomic_json(reports/'review_policy.json', {'cutoff':m['asof'],'complete_coverage':False,'train_end':c['train_end'],'valid_end':c['valid_end'],'evidence':'validated Steam API counts','maturity_months':12})
         print(json.dumps(summary,indent=2),flush=True)
     finally: s.stop()
 
@@ -270,18 +277,22 @@ def train(w):
     if not (w/'reports/steam_update.json').exists(): raise RuntimeError('Build features first')
     with telemetry.scope(w/'compute-telemetry.json', _telemetry_id(w), 'train'):
         telemetry.reset(w/'compute-telemetry.json', _telemetry_id(w), ('train','stage'))
-        return _train(w)
+        from scripts import train as t
+        old = (t.CORE, t.ART, t.REPORT, t.STAGING, t.config)
+        try:
+            return _train(w)
+        finally:
+            t.CORE, t.ART, t.REPORT, t.STAGING, t.config = old
 
 def _train(w):
     """Reuse exact existing ML implementations with isolated paths and a fixed configuration."""
-    from scripts import train as t, evaluate
-    from utils.analytics.core import FEATURES, matrix
+    from scripts import train as t
+    from scripts.analytics_metrics import FEATURES, matrix
     import pandas as pd
     if not (w/'reports/steam_update.json').exists(): raise RuntimeError('Build features first')
     if (w/'promotion.json').exists(): raise RuntimeError('Publication journal exists')
     for name in ('trained.json','staged.json'): (w/name).unlink(missing_ok=True)
     c=research_config(w); t.CORE=w/'processed'; t.ART=w/'artifacts'; t.REPORT=w/'reports'; t.STAGING=t.ART/'training'; t.config=lambda:c.copy()
-    evaluate.REPORT=t.REPORT
     with telemetry.measure('audit','Проверка временных выборок и истории','ml'):
         tr,va,te=t._splits(c)
         for name,df in [('train',tr),('valid',va),('test',te)]:
@@ -290,7 +301,7 @@ def _train(w):
             if list(matrix(df.head(1)).columns)!=FEATURES: raise ValueError('Feature allowlist mismatch')
         # Audit actual point-in-time historical features on a deterministic sample.
         import numpy as np
-        from utils.analytics.core import GROUPS
+        from scripts.analytics_metrics import GROUPS
         history=pd.read_parquet(t.CORE/'history_games',columns=['release_date','label_available','developers','publishers','genres','rating','hit'])
         history.release_date=pd.to_datetime(history.release_date); history.label_available=pd.to_datetime(history.label_available)
         for key in GROUPS:
@@ -310,7 +321,7 @@ def _train(w):
         guard(512*MIB)
         # Do not mix tasks from different feature builds; features writes a fresh generation marker.
         print(f'Training {task}',flush=True); fn()
-    t.finalize(); evaluate.main()
+    t.finalize(); t.evaluate()
     atomic_json(w/'trained.json',{'at':now(),'config':c})
 
 
@@ -336,6 +347,17 @@ def _stage(w):
     atomic_json(owner,{'asof':w.name})
     (w/'staged.json').unlink(missing_ok=True)
     art=w/'artifacts'; report=w/'reports'; guard(512*MIB)
+    # Backfill the policy for already-trained candidates from their validated manifest.
+    if not (report/'review_policy.json').exists():
+        m = manifest(w)
+        trained = read(w/'trained.json')['config']
+        if trained.get('review_snapshot') != m['asof']:
+            raise ValueError('Candidate policy mismatch')
+        atomic_json(report/'review_policy.json', {'cutoff':m['asof'],
+            'complete_coverage':trained['complete_review_coverage'],
+            'train_end':trained['train_end'],'valid_end':trained['valid_end'],
+            'evidence':'validated Steam API counts','maturity_months':12})
+
     enc_path=art/'training/encoder'
     if not (enc_path/'modules.json').exists(): raise RuntimeError('Candidate encoder missing')
     dest=art/'encoder'
@@ -427,6 +449,7 @@ def promote(w,confirm):
         try:
             for dst,bak in reversed(changed):
                 if bak.exists(): copy_replace(bak,dst)
+                elif dst.is_dir(): shutil.rmtree(dst)
                 elif dst.exists(): dst.unlink()
             for live,temp in reversed(exchanged): ch.command(f'EXCHANGE TABLES {live} AND {temp}')
             j['state']='review_required'; atomic_json(journal,j)
@@ -441,6 +464,7 @@ def cleanup(w,confirm):
     if confirm!='DELETE STEAM RESEARCH': raise ValueError('Explicit cleanup confirmation required')
     if read(w/'promotion.json')['state']!='published': raise RuntimeError('Publish and verify first')
     if read(BASE/'stage_owner.json')['asof']!=w.name: raise RuntimeError('Staging ownership mismatch')
+    if w.is_symlink() or w.resolve().parent!=BASE.resolve(): raise RuntimeError('Unsafe cleanup path')
     # Preserve the compact state before deleting the research workspace.
     retain_baseline(w); save_counts(w); record_complete(w)
     serving_check(); ch=client()
@@ -466,6 +490,7 @@ def main():
     parser.add_argument('--asof',required=True); parser.add_argument('--full-rescan',action='store_true'); parser.add_argument('--interval',type=float,default=1.2); parser.add_argument('--limit',type=int,default=0); parser.add_argument('--confirm',default='')
     a=parser.parse_args(); w=paths(a.asof)
     if a.limit<0: raise ValueError('Limit cannot be negative')
+    if not math.isfinite(a.interval) or a.interval < 1: raise ValueError('Interval must be at least one second')
     if a.stage=='status': status(w); return
     with _lock():
         if a.stage=='prepare': prepare(w,a.full_rescan)

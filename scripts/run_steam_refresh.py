@@ -1,14 +1,16 @@
-"""Airflow entry point for a guarded, resumable Steam data refresh."""
+"""Steam Launch Radar — run_steam_refresh. Consolidated from: run_steam_refresh(1)."""
 from __future__ import annotations
 
 import argparse
+import math
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
-
 from scripts import sync_steam_reviews as sync
-from utils.notebook_workflow import _lock
-from utils.steam_refresh_state import STATE, retain_baseline, save_counts, record_complete
-from utils.streaming import atomic_json, guard, MIB
+from scripts.notebook_workflow import _lock
+from scripts.steam_client import STATE, retain_baseline, save_counts, record_complete
+from scripts.common import atomic_json, guard, MIB
+
+# --- run_steam_refresh ---
 
 SKIP = 99  # BashOperator skip_on_exit_code
 
@@ -37,7 +39,7 @@ def queue_progress(work):
 
 
 def refresh(asof='', *, scheduled_cutoff='', interval=1.2, full_rescan=False, force=False, min_age_days=45):
-    if interval<1 or min_age_days<0:
+    if not math.isfinite(interval) or interval<1 or min_age_days<0:
         raise ValueError('Invalid refresh settings')
     yesterday=datetime.now(timezone.utc).date()-timedelta(days=1)
     requested=date.fromisoformat(asof or scheduled_cutoff or yesterday.isoformat())

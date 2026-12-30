@@ -10,7 +10,6 @@ C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\scripts
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\spark
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\spark-state
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\tests
-C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\utils
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\airflow\scripts
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\data\processed
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\data\raw
@@ -36,4 +35,3 @@ C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\frontend\src\pages\ml\analy
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\models\artifacts
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\models\notebooks
 C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\models\artifacts\predictions
-C:\Users\Anastasia\Desktop\GitHub\steam-launch-radar\utils\analytics

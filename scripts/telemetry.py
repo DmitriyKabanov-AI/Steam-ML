@@ -1,9 +1,4 @@
-"""Measured, optional stage telemetry. No model or dataset changes.
-
-The journal is private to the historical run or Steam candidate. Only a
-successful publication attaches its journal to metrics.json. All durations
-are wall-clock seconds; sampled resources describe the entire local cgroup.
-"""
+"""Steam Launch Radar — telemetry. Consolidated from: telemetry."""
 from __future__ import annotations
 
 import contextvars
@@ -17,8 +12,9 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from scripts.common import ROOT
 
-from utils.common import ROOT
+# --- telemetry ---
 
 GIB = 1024**3
 _SCOPE = contextvars.ContextVar('telemetry_scope', default=None)
@@ -37,10 +33,8 @@ def _read(path):
 
 
 def _write(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + '.telemetry-tmp')
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False), encoding='utf-8')
-    tmp.replace(path)
+    from scripts.common import atomic_json
+    atomic_json(path, value)
 
 
 def _journal(path, run_id):
