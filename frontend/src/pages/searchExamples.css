@@ -34,16 +34,14 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* A single description chip (search mode shows one) hugs its text
-   (no empty gap on the right) but never exceeds the row width and never
-   truncates: if the text is longer than the row, it wraps down inside the
-   chip and the chip stays within the panel bounds. */
+/* A single description chip (search mode shows one) hugs its text (no empty
+   gap on the right), is ALWAYS one line (no wrapping down, ever) and never
+   leaves the row bounds (max-width + overflow hidden, without ellipsis). */
 .search-try .try-chips:has(> .chip:only-child) .chip {
   flex: 0 1 auto;
   width: fit-content;
   max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: clip;
   text-align: left;
