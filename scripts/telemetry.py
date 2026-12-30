@@ -147,6 +147,19 @@ class Resources:
         return (time.monotonic(), usage, ram, free)
 
 
+def ml_threads():
+    """Cap explicit model parallelism for CLI, notebooks and Airflow alike."""
+    available = int(Resources().cores or os.cpu_count() or 1)
+    return max(1, min(int(os.getenv('ML_THREADS', '4')), available))
+
+
+def encoding_stats(reused, encoded, workers, threads, batch):
+    sampler = _CURRENT.get()
+    if sampler is not None:
+        sampler.facts.update(vectors_reused=reused, vectors_encoded=encoded,
+                             encoder_workers=workers, threads_per_worker=threads, batch_size=batch)
+
+
 class Sampler:
     def __init__(self):
         self.resources = Resources()
@@ -271,6 +284,14 @@ def spark_session(session):
         _warn(exc)
 
 
+def _host_cpus():
+    try:
+        count = int(os.getenv('RADAR_HOST_CPUS', '0'))
+    except ValueError:
+        return None
+    return count if count > 0 else None
+
+
 def publish(metrics_path, journal_path, run_id, expected_groups):
     """Attach the measured successful stages to the corresponding report."""
     try:
@@ -290,7 +311,19 @@ def publish(metrics_path, journal_path, run_id, expected_groups):
         def aggregate(key, fn):
             vals=[r[key] for r in stages if isinstance(r.get(key),(int,float)) and math.isfinite(r[key])]
             return fn(vals) if vals else None
+        # Short stages without CPU counters contribute neither usage nor duration.
+        sampled = [r for r in stages if r.get('cpu_avg_pct') is not None and r.get('cpu_available')]
+        seconds = sum(r['seconds'] for r in sampled)
+        cpu_seconds = sum(r['seconds'] * r['cpu_available'] * r['cpu_avg_pct'] / 100 for r in sampled)
+        capacity = sum(r['seconds'] * r['cpu_available'] for r in sampled)
+        host = _host_cpus()
         metrics['spark'] = {
+            'cpu_avg_pct': 100 * cpu_seconds / capacity if capacity else None,
+            'cpu_avg_cores': cpu_seconds / seconds if seconds else None,
+            'cpu_measured_seconds': seconds, 'host_cpus': host,
+            'cpu_host_pct': 100 * cpu_seconds / seconds / host if seconds and host else None,
+            'vectors_encoded': sum(r.get('vectors_encoded', 0) for r in stages) if any('vectors_encoded' in r for r in stages) else None,
+            'vectors_reused': sum(r.get('vectors_reused', 0) for r in stages) if any('vectors_reused' in r for r in stages) else None,
             **configs, **counts, 'run_id':run_id,
             'recorded_at':datetime.now(timezone.utc).isoformat(),
             'stage_seconds':{r['name']:r['seconds'] for r in stages}, 'stages':stages,

@@ -96,7 +96,7 @@ def snapshot(run_id: str | None = None) -> Data:
                 raise AnalyticsError(409, "stale", "Опубликован другой отчёт. Пересчитайте аналитику.")
         return r
     except FileNotFoundError as ex:
-        raise AnalyticsError(404, "not_available", "Нет расчёта. Выполните ноутбук 06.") from ex
+        raise AnalyticsError(404, "not_available", "Нет расчёта. Выполните ноутбук 03_evaluation_analytics.") from ex
     except (OSError, ValueError, TypeError, KeyError) as ex:
         raise AnalyticsError(503, "invalid_snapshot", "Не удалось прочитать отчёт") from ex
 
@@ -502,6 +502,15 @@ def _norm(rows: list[dict[str, Any]], **fields: tuple[str, ...]) -> list[dict[st
 
 
 # --- dashboard --------------------------------------------------------------
+
+
+@app.get("/dashboard/search-index")
+def search_index() -> dict[str, Any]:
+    """Published index coverage, independent of the labelled evaluation set."""
+    return {"annual": ch_rows(
+        "SELECT toYear(release_date) AS year, count() AS games "
+        "FROM marts.embeddings GROUP BY year ORDER BY year"
+    )}
 
 
 @app.get("/dashboard/search-bounds")

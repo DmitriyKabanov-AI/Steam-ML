@@ -339,7 +339,7 @@ def _stage(w):
     """Build candidate serving tables without changing the active dashboard."""
     import pandas as pd
     import pyarrow.dataset as ds
-    from sentence_transformers import SentenceTransformer
+    from scripts.data_store import catalog_vectors
     if not (w/'trained.json').exists(): raise RuntimeError('Train the candidate first')
     if (w/'promotion.json').exists(): raise RuntimeError('Promotion journal exists; do not overwrite rollback tables')
     owner=BASE/'stage_owner.json'
@@ -363,7 +363,6 @@ def _stage(w):
     dest=art/'encoder'
     if dest.exists(): shutil.rmtree(dest)
     shutil.copytree(enc_path,dest)
-    enc=SentenceTransformer(str(dest),device='cpu')
     ch=client()
     try:
         for live,temp in TABLES:
@@ -373,10 +372,11 @@ def _stage(w):
             guard(); rows=[[r[k] or '' if k in ('name','genres','developers') else r[k] for k in cols] for r in b.to_pylist()]
             if rows: ch.insert(TABLES[0][1],rows,column_names=cols); games+=len(rows)
         cat=pd.read_parquet(w/'processed/search_catalog',columns=['app_id','name','genres','release_date','description']); total=len(cat); start=time.monotonic()
-        for i in range(0,total,256):
-            guard(); b=cat.iloc[i:i+256]; vectors=enc.encode(b.description.tolist(),normalize_embeddings=True,show_progress_bar=False)
-            ch.insert(TABLES[1][1],[(int(r.app_id),str(r.name),str(r.genres) if pd.notna(r.genres) else '',r.release_date,v.tolist()) for r,v in zip(b.itertuples(index=False),vectors)],column_names=['app_id','name','genres','release_date','embedding'])
-            done=min(i+256,total); elapsed=time.monotonic()-start
+        vectors = catalog_vectors(cat, dest, enc_path.parent / "vectors.npz", save=True)
+        for i in range(0,total,1024):
+            guard(); b=cat.iloc[i:i+1024]
+            ch.insert(TABLES[1][1],[(int(r.app_id),str(r.name),str(r.genres) if pd.notna(r.genres) else '',r.release_date,v.tolist()) for r,v in zip(b.itertuples(index=False),vectors[i:i+1024])],column_names=['app_id','name','genres','release_date','embedding'])
+            done=min(i+1024,total); elapsed=time.monotonic()-start
             print(f'Index {done:,}/{total:,} ({100*done/total:.1f}%) | ETA ~{elapsed*(total-done)/done/60:.1f} min',flush=True)
         for (_,table),expected in zip(TABLES,(games,total)):
             n,unique=ch.query(f'SELECT count(),uniqExact(app_id) FROM {table}').result_rows[0]

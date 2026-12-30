@@ -28,7 +28,7 @@ export default function SplitBar({ split, shared }: { split: Rec; shared: boolea
     <section className="ml-panel" aria-labelledby="ml-split-title">
       <div className="ml-block-head">
         <h2 id="ml-split-title">Разбиение выборки</h2>
-        <p>{shared ? 'Общее для прогнозных моделей успешности и рейтинга.' : 'Разбиение, указанное в отчёте выбранной модели.'} Всего {fmtInt(total)} игр.</p>
+        <p>{shared ? 'Состав выборок из общего отчёта.' : 'Разбиение, указанное в отчёте выбранной модели.'} Всего {fmtInt(total)} игр.</p>
       </div>
       <div className="ml-split-track" role="img" aria-label={`Разбиение выборки. ${summary}`}>
         {parts.map(p => <span key={p.k} style={{ width: `${(p.n / total) * 100}%`, background: p.color }} />)}
@@ -42,7 +42,7 @@ export default function SplitBar({ split, shared }: { split: Rec; shared: boolea
           </div>
         ))}
       </dl>
-      <p className="ml-note">Игры упорядочены по дате релиза: модель учится на ранних, калибруется и проверяется на более поздних. Так будущее не попадает в обучение, а оценка на test честнее случайного разбиения.</p>
+      <p className="ml-note">Для обучения используются более ранние релизы. Итоговое качество измерено на более поздних играх.</p>
     </section>
   );
 }

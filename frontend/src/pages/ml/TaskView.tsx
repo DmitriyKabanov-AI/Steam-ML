@@ -12,7 +12,7 @@ import { asRec, discoverModels, splitFor, taskStatus } from './logic';
 import { buildVerdict } from './verdict';
 import type { Metrics, TaskDef } from './types';
 
-export default function TaskView({ task, metrics, shap }: { task: TaskDef; metrics: Metrics; shap?: Record<string, boolean> }) {
+export default function TaskView({ task, metrics, shap, detailed }: { detailed?: boolean; task: TaskDef; metrics: Metrics; shap?: Record<string, boolean> }) {
   const models = useMemo(() => discoverModels(task, metrics), [task, metrics]);
   const verdict = useMemo(() => buildVerdict(task, metrics, models), [task, metrics, models]);
   const [picked, setPicked] = useState('');
@@ -29,7 +29,8 @@ export default function TaskView({ task, metrics, shap }: { task: TaskDef; metri
       <VerdictCard task={task} verdict={verdict} />
       <MetricCards task={task} metrics={metrics} models={models} selected={selected} baseline={verdict.baseline} />
       <ModelTable task={task} metrics={metrics} models={models} selectedId={selected.id} onSelect={setPicked} />
-      <TaskCharts task={task} metrics={metrics} models={models} />
+      {(!detailed || task.id === 'hit' || task.id === 'rating') &&
+        <TaskCharts task={task} metrics={metrics} models={models} />}
       <Diagnostics entry={asRec(metrics[selected.id])} taskId={task.id} />
       {showShap && <ShapPanel task={task.id === 'hit' ? 'hit' : 'rating'} />}
       <ReadingGuide task={task} />

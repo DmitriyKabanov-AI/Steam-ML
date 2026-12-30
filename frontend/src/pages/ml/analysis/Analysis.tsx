@@ -1,76 +1,38 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { LoadState } from '../../Analytics';
-import { fmt, fmtInt } from '../format';
-import { metricName, metricInfo } from '../metricsDictionary';
-import { TASKS } from '../tasks';
-import type { TabId } from '../types';
+import { LoadState, genreLabel, useLoad } from '../../Analytics';
+import { fmt, fmtInt, fmtPct, isNum } from '../format';
+import { metricName } from '../metricsDictionary';
+import type { Metrics, TabId } from '../types';
 import SummaryCards from '../SummaryCards';
 import { ChartPanel, type Spec } from './Plot';
-import DataTable, { type Row } from './DataTable';
+import DataTable from './DataTable';
 import { names } from './labels';
 import './analysis.css';
 
 type Task = Exclude<TabId, 'data'>;
-type Section = 'overview' | 'models' | 'folds' | 'features' | 'quality' | 'cost' | 'forecast' | 'runs';
-const sections: Record<Section, string> = {
-  overview: 'Обзор',
-  models: 'Модели и метрики',
-  folds: 'Бэктест',
-  features: 'Признаки и дрейф',
-  quality: 'Качество данных',
-  cost: 'Стоимость ошибок',
-  forecast: 'Прогноз и факт',
-  runs: 'Запуски',
-};
-const available: Record<Task, Section[]> = {
-  hit: ['overview', 'models', 'folds', 'features', 'quality', 'cost', 'forecast', 'runs'],
-  rating: ['overview', 'models', 'folds', 'features', 'quality', 'forecast', 'runs'],
-  genre: ['overview', 'models', 'folds', 'quality', 'runs'],
-  retrieval: ['overview', 'models', 'runs'],
-  clustering: ['overview', 'models', 'runs'],
-  market: ['overview', 'models', 'quality', 'runs'],
-};
-const fields: Record<string, string> = {
-  cost: 'Затраты',
-  savings: 'Экономия',
-  threshold: 'Порог',
-  log_loss: 'LogLoss',
-  ece: 'ECE',
-  f2: 'F2',
-  smape: 'sMAPE, %',
-  mape: 'MAPE, %',
-  wape: 'WAPE, %',
-  bias: 'Смещение',
-  map_at_k: 'MAP@K',
-  micro_precision: 'Precision · micro',
-  micro_recall: 'Recall · micro',
-  micro_f2: 'F2 · micro',
-  mape_excluded: 'Без MAPE',
-  shap_n: 'N SHAP',
-  validation_cost: 'Затраты на валидации',
-};
-const nameOf = (key: string) => fields[key] ?? metricName(key);
 type RunInfo = {
   source: 'synthetic' | 'project';
   run_id: string;
   dataset_version: string;
-  started_at: string;
   finished_at: string;
 };
+type Profile = { segment: number; games: number; genres: string[]; examples: string[] };
 type Run = RunInfo & {
   charts: Spec[];
-  models: Record<string, Record<string, unknown>>;
+  models: Metrics;
   config: Record<string, unknown> & { costs: [number, number] | null };
   events: { stage: string; at: string; elapsed_seconds: number }[];
   splits: Record<string, number>;
   dq: Record<string, number>;
   drift: { feature: string; psi: number; train_missing: number; test_missing: number }[];
-  research: { k: number; query_count: number; candidates: number };
-  forecast: Record<
-    string,
-    { app_id: number; name: string; month: string; forecast: number; actual: number; error: number }[]
-  >;
+  research: {
+    k: number; query_count: number; candidates: number; probe_count?: number;
+    unknown_genre_assignments?: number; genre_test?: number; genre_support?: Record<string, number>;
+    cluster_profiles?: Record<string, Profile[]>;
+  };
+  market: { year: number; releases: number; hits: number; rating: number | null }[];
+  forecast: Record<string, { app_id: number; name: string; month: string; forecast: number; actual: number; error: number }[]>;
   backtest: {
     summary: Record<string, Record<string, { mean: number; std: number | null; n: number }>>;
     folds: { test_start: string; error?: string; test: number; train: number; validation: number }[];
@@ -78,368 +40,270 @@ type Run = RunInfo & {
 };
 const time = (s: string) => new Date(s).toLocaleString('ru-RU');
 const eventNames: Record<string, string> = {
-  cohorts_validated: 'Проверка выборок',
-  holdout_scored: 'Оценка на test',
-  backtest_scored: 'Бэктест',
-  snapshot_ready: 'Подготовка отчёта',
+  cohorts_validated: 'Проверка выборок', holdout_scored: 'Оценка на тесте',
+  backtest_scored: 'Бэктест', snapshot_ready: 'Подготовка отчёта',
 };
 
-function useSnapshot(id: string, refresh: unknown, enabled: boolean) {
-  const [state, set] = useState<{ data?: Run; error?: string; history?: RunInfo[] }>({});
+type Snapshot = { id: string; version: number; data?: Run; error?: string; history?: RunInfo[] };
+export function useSnapshot(id: string) {
+  const [state, set] = useState<Snapshot>();
   const [version, bump] = useState(0);
   useEffect(() => {
-    if (!enabled) {
-      set({});
-      return;
-    }
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 15000);
     let live = true;
-    set({});
     async function fetchJSON(url: string) {
       const r = await fetch(url, { signal: controller.signal });
       const json = await r.json();
       if (!r.ok) throw new Error(json.detail || 'Нет снимка аналитики');
       return json;
     }
-    Promise.all([
-      fetchJSON('/api/v1/metrics' + (id ? '/' + encodeURIComponent(id) : '')),
-      fetchJSON('/api/v1/runs?limit=50'),
-    ])
-      .then(([data, history]) => {
-        if (data.schema_version !== 1 || !Array.isArray(data.charts) || !data.models)
-          throw new Error('Неизвестная версия отчёта');
-        if (live) set({ data, history: history.items });
+    // A slow or unavailable run list must not block a valid snapshot.
+    set({ id, version });
+    fetchJSON('/api/v1/metrics' + (id ? '/' + encodeURIComponent(id) : ''))
+      .then(data => {
+        if (data.schema_version !== 1 || !Array.isArray(data.charts) || !data.models ||
+            (id && data.run_id !== id)) throw new Error('Неизвестная версия отчёта');
+        if (live) set(prev => ({ ...prev, id, version, data }));
       })
-      .catch((e) => {
-        if (live) set({ error: controller.signal.aborted ? 'Сервер не ответил за 15 секунд' : e.message });
+      .catch(e => {
+        if (live) set(prev => ({ ...prev, id, version, error: controller.signal.aborted ? 'Сервер не ответил за 15 секунд' : e.message }));
+      });
+    fetchJSON('/api/v1/runs?limit=50')
+      .then(result => {
+        if (live) set(prev => ({ ...prev, id, version, history: result.items }));
       })
-      .finally(() => window.clearTimeout(timer));
+      .catch(() => undefined);
     return () => {
       live = false;
-      controller.abort();
       window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [id, refresh, version, enabled]);
-  return { ...state, reload: () => bump((v) => v + 1) };
+  }, [id, version]);
+  const current = state?.id === id && state.version === version ? state : undefined;
+  return { ...current, id, reload: () => bump(v => v + 1) };
 }
 
-function ModelReport({ run, task }: { run: Run; task: Task }) {
-  const def = TASKS.find((t) => t.id === task);
-  if (!def) return null;
-  const keys = Object.keys(run.models).filter(
-    (k) => k.startsWith(task + '_') && typeof run.models[k][def.primary] === 'number',
-  );
-  const metrics = [def.primary, ...def.tiebreak];
-  keys.sort((a, b) => {
-    for (const k of metrics) {
-      const x = run.models[a][k],
-        y = run.models[b][k];
-      if (typeof x === 'number' && typeof y === 'number' && Math.abs(x - y) > 1e-12)
-        return (x - y) * (metricInfo(k).lower ? 1 : -1);
+function Plots({ specs }: { specs: Spec[] }) {
+  const charts = specs.filter(s => s.series.some(l => l.points.length));
+  if (!charts.length) return null;
+  return <div className={charts.length === 1 ? 'lab-single' : 'ml-grid-2'}>
+    {charts.map(s => <ChartPanel key={s.id} spec={s} />)}
+  </div>;
+}
+
+function LiveIndex() {
+  const index = useLoad<{ annual: { year: number; games: number }[] }>('/dashboard/search-index');
+  const rows = index.data?.annual ?? [];
+  if (index.error || !rows.length) return null;
+  return <ChartPanel spec={{
+    id: 'search_index', task: 'retrieval', view: 'models', kind: 'bar',
+    title: 'Игры в действующем поисковом индексе по годам выпуска', x: 'Год выпуска', y: 'Игр',
+    series: [{ name: 'В индексе', points: rows.map(r => [String(r.year), r.games]) }],
+  }} />;
+}
+
+function Lead({ run, task }: { run: Run; task: Task }) {
+  const research = run.research;
+  const plots = (...ids: string[]) => <Plots specs={ids.flatMap(id => run.charts.filter(s => s.id === id))} />;
+  switch (task) {
+    case 'hit': {
+      const hit = run.models.hit_calibrated;
+      return <>
+        <SummaryCards label="Хиты на тестовой выборке" items={[
+          { label: 'Игр на тесте', value: fmtInt(run.splits.test),
+            hint: isNum(run.config.hit_min_reviews) && isNum(run.config.hit_min_positive) && isNum(run.config.horizon_days)
+              ? `Хит от ${fmtInt(run.config.hit_min_reviews)} отзывов и ${fmtPct(run.config.hit_min_positive, 0)} положительных за ${fmtInt(run.config.horizon_days)} дн.` : undefined },
+          { label: 'Доля хитов', value: fmtPct(run.models.hit_distribution?.test_prevalence ?? run.models.hit_baseline?.pr_auc), hint: 'На тестовой выборке' },
+          { label: 'Порог вероятности', value: fmt(hit?.threshold, 3), hint: 'CatBoost после калибровки' },
+          { label: 'Найдено хитов', value: fmtPct(hit?.recall), hint: 'Полнота при этом пороге' },
+        ]} />
+        {plots('pr_curve', 'calibration_curve')}
+      </>;
     }
-    return 0;
-  });
-  const rows = keys.map((k, i) => {
-    const row: Row = {
-      Место: i + 1,
-      Модель: names[k] ?? k,
-      [nameOf(def.primary)]: run.models[k][def.primary] as number,
-    };
-    Object.entries(run.models[k]).forEach(([field, v]) => {
-      if (typeof v === 'number') row[nameOf(field)] = v;
-    });
-    return row;
-  });
-  if (!rows.length)
-    return (
-      <section className="ml-panel">
-        <h2>Оценка пока недоступна</h2>
-        <p>
-          {task === 'retrieval'
-            ? 'Нужна разметка релевантных игр для отложенных запросов. Задайте RADAR_QRELS перед расчётом.'
-            : 'Не хватает наблюдений для оценки сегментов.'}
-        </p>
-      </section>
-    );
-  return (
-    <>
-      <SummaryCards
-        label="Лидер на test"
-        items={[
-          {
-            label: 'Первое место на test',
-            value: String(rows[0]['Модель']),
-            hint: 'По метрике ' + nameOf(def.primary),
-          },
-          {
-            label: nameOf(def.primary),
-            value: fmt(rows[0][nameOf(def.primary)]),
-            hint: metricInfo(def.primary).lower ? 'Меньше — лучше' : 'Больше — лучше',
-          },
-          { label: 'Моделей в сравнении', value: fmtInt(rows.length) },
-        ]}
-      />
-      <DataTable
-        title="Метрики расчёта"
-        rows={rows}
-        note={
-          task === 'retrieval'
-            ? 'Запросов — ' +
-              run.research.query_count +
-              ', кандидатов — ' +
-              run.research.candidates +
-              ', K = ' +
-              run.research.k +
-              (run.source === 'synthetic'
-                ? '. Тестовая релевантность определяется пересечением жанров.'
-                : '. Использована разметка запросов.')
-            : task === 'clustering'
-              ? 'Исследование по векторам описаний. Сегменты не используются для прогноза.'
-              : 'Выборка test. Сортировка таблицы не меняет место модели.'
-        }
-      />
-    </>
-  );
+    case 'rating': {
+      const rating = run.models.rating_model;
+      return <>
+        <SummaryCards label="Прогноз рейтинга CatBoost" items={[
+          { label: 'MAE', value: fmt(rating?.mae), hint: 'Средняя абсолютная ошибка' },
+          { label: 'RMSE', value: fmt(rating?.rmse), hint: 'Чувствительна к крупным ошибкам' },
+          { label: 'Смещение', value: fmt(rating?.bias), hint: 'Прогноз минус факт' },
+          { label: 'R²', value: fmt(rating?.r2), hint: 'Коэффициент детерминации' },
+        ]} />
+        {plots('prediction', 'time_rating')}
+      </>;
+    }
+    case 'genre':
+      return <>
+        <SummaryCards label="Жанровые метки" items={[
+          { label: 'Описаний на тесте', value: fmtInt(research.genre_test) },
+          { label: 'Жанров в обучении', value: fmtInt(Object.keys(research.genre_support ?? run.models.genre_tfidf?.per_genre_f1 ?? {}).length) },
+          { label: 'Новых меток на тесте', value: fmtInt(research.unknown_genre_assignments), hint: 'Вне словаря обучения' },
+        ]} />
+        {plots('genres_f1', 'genre_support')}
+      </>;
+    case 'retrieval':
+      return <>
+        <SummaryCards label="Условия сравнения поиска" items={[
+          { label: 'Кандидатов из обучения', value: fmtInt(research.candidates) },
+          { label: 'Размер выдачи K', value: fmtInt(research.k) },
+          { label: 'Запросов для охвата', value: fmtInt(research.probe_count ?? research.query_count) },
+          { label: 'Размеченных запросов', value: fmtInt(research.query_count) },
+        ]} />
+        {!research.query_count ? <div className="notice">Для оценки релевантности укажите файл RADAR_QRELS и пересчитайте аналитику. Охват показывает число уникальных игр в выдаче по всем запросам.</div>
+          : <p className="ml-note">{run.source === 'synthetic' ? 'В демонстрации релевантность определяет пересечение жанров.' : 'Релевантность определена разметкой RADAR_QRELS.'} Охват показывает, сколько разных игр попало в первые K позиций.</p>}
+        {plots('ranking', 'retrieval_coverage')}
+      </>;
+    case 'clustering': {
+      const profiles = Object.entries(research.cluster_profiles ?? {}).flatMap(([name, groups]) =>
+        groups.map(group => ({
+          Метод: names[name] ?? name, Сегмент: group.segment, Игр: group.games,
+          'Частые жанры': group.genres.map(genreLabel).join(', ') || '—',
+          Примеры: group.examples.join(' · ') || '—',
+        })));
+      return <>
+        <p className="ml-note">Сегменты построены по векторам описаний. Номера групп у каждого алгоритма свои. Жанры приведены для интерпретации групп.</p>
+        {plots('clusters', 'clusters_clustering_gmm')}
+        {!!profiles.length && <DataTable title="Профили сегментов" rows={profiles} />}
+      </>;
+    }
+    case 'market': {
+      const rows = run.market ?? [];
+      const games = rows.reduce((n, r) => n + r.releases, 0);
+      const hits = rows.reduce((n, r) => n + r.hits, 0);
+      return <>
+        <SummaryCards label="Рынок в выбранном расчёте" items={[
+          { label: 'Релизов с метками', value: fmtInt(games) },
+          { label: 'Хитов', value: fmtInt(hits) },
+          { label: 'Доля хитов', value: fmtPct(games ? hits / games : undefined) },
+          { label: 'Игр в каталоге', value: fmtInt(run.dq.catalog) },
+        ]} />
+        {plots('market_trend', 'market_share')}
+        <DataTable title="Итоги по годам выпуска" rows={rows.map(r => ({
+          Год: String(r.year), Релизы: r.releases, Хиты: r.hits,
+          'Доля хитов, %': r.releases ? 100 * r.hits / r.releases : null, 'Рейтинг Вилсона': r.rating,
+        }))} />
+      </>;
+    }
+  }
 }
 
-function Detail({
-  task,
-  run,
-  view,
-  segment,
-  change,
-}: {
-  task: Task;
-  run: Run;
-  view: Section;
-  segment: string;
-  change: (k: string, v: string) => void;
-}) {
-  const filters = run.charts.filter((c) => c.view === view && (c.task === task || c.task === 'shared'));
-  const segments = filters.flatMap((c) => (c.segment ? [c.segment] : []));
-  const group = segments.includes(segment) ? segment : segments[0];
-  const specs = filters.filter((c) => !c.segment || c.segment === group);
+function Details({ run, task }: { run: Run; task: Task }) {
+  const [segment, select] = useState('');
+  const charts = run.charts.filter(s => s.task === task);
+  const groups = charts.filter(s => s.view === 'features' && s.segment);
+  const group = groups.find(s => s.segment === segment) ?? groups[0];
+  const forecasts = run.forecast[task] ?? [];
   const folds = Object.entries(run.backtest.summary)
     .filter(([k]) => k.startsWith(task + '_'))
-    .flatMap(([k, values]) =>
-      Object.entries(values).map(([m, v]) => ({
-        Модель: names[k] ?? k,
-        Метрика: nameOf(m),
-        Среднее: v.mean,
-        'Станд. отклонение': v.std,
-        Фолдов: v.n,
-      })),
-    );
-  const comparison = run.models.hit_calibrated;
+    .flatMap(([k, values]) => Object.entries(values).map(([m, v]) => ({
+      Модель: names[k] ?? k, Метрика: metricName(m), Среднее: v.mean,
+      'Станд. отклонение': v.std, Фолдов: v.n,
+    })));
+  const hit = run.models.hit_calibrated;
   const costs = run.config.costs;
-  return (
-    <>
-      {view === 'models' && <ModelReport run={run} task={task} />}
-      {view === 'features' && segments.length > 0 && (
-        <div className="lab-tools">
-          <label>
-            Сегмент по первому жанру
-            <select value={group} onChange={(e) => change('segment', e.target.value)}>
-              {segments.map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </label>
-          <p>SHAP показывает вклад признаков. PSI сравнивает train и test целиком.</p>
-        </div>
-      )}
-      {view === 'quality' && (
-        <SummaryCards
-          label="Качество данных"
-          items={[
-            { label: 'Игр в каталоге', value: fmtInt(run.dq.catalog) },
-            { label: 'Игр с метками', value: fmtInt(run.dq.labeled) },
-            { label: 'Дубликаты отзывов', value: fmtInt(run.dq.label_window_duplicate_rows) },
-            { label: 'Проверки истории', value: fmtInt(run.dq.history_checks) },
-          ]}
-        />
-      )}
-      {view === 'cost' &&
-        (costs ? (
-          <>
-            <SummaryCards
-              label="Стоимость решения"
-              items={[
-                { label: 'Порог на валидации', value: fmt(comparison.threshold, 4) },
-                { label: 'Стоимость на test', value: fmt(comparison.cost, 2), hint: 'Условные единицы' },
-                { label: 'Экономия к baseline', value: fmt(comparison.savings, 2), hint: 'Условные единицы' },
-              ]}
-            />
-            <p>
-              Ложный хит стоит {fmt(costs[0], 2)}, пропущенный — {fmt(costs[1], 2)}. Порог выбран на валидации
-              для калиброванного CatBoost.
-            </p>
-          </>
-        ) : (
-          <p className="notice">
-            Стоимость не задана. Укажите RADAR_COST_FP и RADAR_COST_FN перед расчётом. Без них действует порог
-            0,5.
-          </p>
-        ))}
-      {specs.length > 0 && (
-        <div className={specs.length === 1 ? 'lab-single' : 'ml-grid-2'}>
-          {specs.map((s) => (
-            <ChartPanel key={s.id} spec={s} />
-          ))}
-        </div>
-      )}
-      {view === 'folds' && (
-        <>
-          <DataTable
-            title="Результаты по фолдам"
-            rows={folds}
-            note="Среднее и выборочное стандартное отклонение по доступным фолдам. Для одного фолда разброс не определён."
-          />
-          <DataTable
-            title="Состав выборок"
-            rows={run.backtest.folds.map((f) => ({
-              'Начало test': f.test_start,
-              Train: f.train,
-              Валидация: f.validation,
-              Test: f.test,
-              Статус: f.error ? 'Недостаточно данных' : 'Рассчитан',
-            }))}
-          />
-        </>
-      )}
-      {view === 'forecast' && (
-        <DataTable
-          title="Крупнейшие ошибки на test"
-          note="До 20 релизов с максимальным абсолютным отклонением. Прогноз рассчитан по доступным на дату релиза признакам."
-          rows={run.forecast[task].map((r) => ({
-            Игра: r.name,
-            'App ID': r.app_id,
-            Месяц: r.month,
-            Факт: r.actual,
-            Прогноз: r.forecast,
-            'Модуль ошибки': r.error,
-          }))}
-        />
-      )}
-      {view === 'features' && (
-        <DataTable
-          title="Стабильность признаков"
-          rows={run.drift.map((r) => ({
-            Признак: r.feature,
-            PSI: r.psi,
-            'Пропуски train, %': r.train_missing * 100,
-            'Пропуски test, %': r.test_missing * 100,
-          }))}
-        />
-      )}
-      {view === 'runs' && (
-        <>
-          <DataTable
-            title="Этапы расчёта"
-            rows={run.events.map((e) => ({
-              Этап: eventNames[e.stage] ?? e.stage,
-              Отметка: time(e.at),
-              'От начала, с': e.elapsed_seconds,
-            }))}
-          />
-          <DataTable
-            title="Параметры запуска"
-            rows={Object.entries({
-              ...run.config,
-              ...run.splits,
-              dataset_version: run.dataset_version,
-              run_id: run.run_id,
-            }).map(([k, v]) => ({
-              Параметр: k,
-              Значение: Array.isArray(v) ? v.join(' / ') : String(v ?? '—'),
-            }))}
-          />
-        </>
-      )}
-    </>
-  );
+  return <>
+    {task === 'genre' && run.research.genre_support && (
+      <DataTable title="Качество по жанрам" note="Одна игра может относиться к нескольким жанрам. В столбцах моделей указан F1."
+        rows={Object.entries(run.research.genre_support).map(([genre, count]) => {
+          const values: Record<string, number> = {};
+          for (const [key, row] of Object.entries(run.models)) {
+            const score = (row.per_genre_f1 as Record<string, unknown> | undefined)?.[genre];
+            if (isNum(score)) values[names[key] ?? key] = score;
+          }
+          return { Жанр: genreLabel(genre), Игр: count, ...values };
+        })} />
+    )}
+    {task === 'hit' && <>
+      <Plots specs={charts.filter(c => ['time_hit', 'review_hist'].includes(c.id))} />
+      {costs && hit && <>
+        <SummaryCards label="Стоимость ошибок CatBoost" items={[
+          { label: 'Цена ложного хита', value: fmt(costs[0], 2) },
+          { label: 'Цена пропуска', value: fmt(costs[1], 2) },
+          { label: 'Затраты на тесте', value: fmt(hit.cost, 2), hint: 'Условные единицы' },
+          { label: 'Экономия к базовой модели', value: fmt(hit.savings, 2) },
+        ]} />
+        <Plots specs={charts.filter(c => c.view === 'cost')} />
+      </>}
+    </>}
+    {task === 'rating' && <Plots specs={charts.filter(c => ['wilson_hist', 'rating_residuals'].includes(c.id))} />}
+    {!!forecasts.length && <DataTable title="Крупнейшие ошибки CatBoost на тесте"
+      note="До 20 релизов с наибольшим абсолютным отклонением."
+      rows={forecasts.map(r => ({
+        Игра: r.name, 'App ID': r.app_id, Месяц: r.month, Факт: r.actual, Прогноз: r.forecast, 'Модуль ошибки': r.error,
+      }))} />}
+    {!!folds.length && <>
+      <Plots specs={charts.filter(c => c.view === 'folds')} />
+      <details className="ml-details">
+        <summary>Бэктест по годам и состав выборок</summary>
+        <DataTable title="Результаты по фолдам" rows={folds} />
+        {task !== 'genre' && <DataTable title="Состав выборок" rows={run.backtest.folds.map(f => ({
+          'Начало теста': f.test_start, Обучение: f.train, Валидация: f.validation,
+          Тест: f.test, Статус: f.error ? 'Недостаточно данных' : 'Рассчитан',
+        }))} />}
+      </details>
+    </>}
+    {group && <>
+      <div className="lab-tools"><label>Вклад признаков CatBoost по первому жанру
+        <select value={group.segment} onChange={e => select(e.target.value)}>
+          {groups.map(s => <option key={s.id} value={s.segment}>{genreLabel(s.segment!)}</option>)}
+        </select>
+      </label></div>
+      <Plots specs={[group, ...run.charts.filter(s => s.id === 'drift')]} />
+      <details className="ml-details"><summary>Стабильность признаков и пропуски</summary>
+        <DataTable title="Стабильность признаков" rows={run.drift.map(r => ({
+          Признак: r.feature, PSI: r.psi, 'Пропуски train, %': r.train_missing * 100, 'Пропуски test, %': r.test_missing * 100,
+        }))} />
+      </details>
+    </>}
+    <details className="ml-details">
+      <summary>Параметры и этапы расчёта</summary>
+      <DataTable title="Этапы расчёта" rows={run.events.map(e => ({
+        Этап: eventNames[e.stage] ?? e.stage, Отметка: time(e.at), 'От начала, с': e.elapsed_seconds,
+      }))} />
+      <DataTable title="Параметры запуска" rows={Object.entries({
+        ...run.config, dataset_version: run.dataset_version, run_id: run.run_id,
+      }).map(([k, v]) => ({ Параметр: k, Значение: Array.isArray(v) ? v.join(' / ') : String(v ?? '—') }))} />
+    </details>
+  </>;
 }
 
-export default function Analysis({
-  task,
-  children,
-  refresh,
-}: {
-  task: Task;
-  children: ReactNode;
-  refresh: unknown;
+export default function Analysis({ task, snapshot, children }: {
+  task: Task; snapshot: ReturnType<typeof useSnapshot>; children: ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
-  const pages = available[task],
-    view = pages.find((k) => k === params.get('view')) ?? 'overview';
-  const id = params.get('run') ?? '';
-  const { data, error, history, reload } = useSnapshot(id, refresh, view !== 'overview');
-  function change(key: string, value: string) {
+  const { data, error, id, history, reload } = snapshot;
+  function changeRun(value: string) {
     const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    if (key === 'view' && value === 'overview') next.delete('view');
-    setParams(next, { replace: key !== 'view' });
+    if (value) next.set('run', value);
+    else next.delete('run');
+    next.delete('view');
+    next.delete('segment');
+    setParams(next);
   }
-  return (
-    <div className="ml-panel-wrap lab-scope">
-      <nav className="lab-nav" aria-label="Содержание аналитики">
-        {pages.map((k) => (
-          <button
-            type="button"
-            className="ghost sm"
-            key={k}
-            aria-current={k === view ? 'page' : undefined}
-            onClick={() => change('view', k)}
-          >
-            {k === 'models' && task === 'market' ? 'Релизы и хиты' : sections[k]}
-          </button>
-        ))}
-      </nav>
-      {view === 'overview' ? (
-        children
-      ) : (
-        <>
-          <LoadState error={error ?? ''} loading={!data} reload={reload} />
-          {error && id && (
-            <div>
-              <button className="ghost sm" type="button" onClick={() => change('run', '')}>
-                Открыть последний расчёт
-              </button>
-            </div>
-          )}
-          {data && (
-            <>
-              <div className="ml-row lab-context">
-                <p>
-                  <b>{data.source === 'synthetic' ? 'Синтетические данные' : 'Исторические данные'}</b> ·{' '}
-                  {time(data.finished_at)} · {data.run_id.slice(0, 8)}
-                </p>
-                <label>
-                  Расчёт
-                  <select value={id} onChange={(e) => change('run', e.target.value)}>
-                    <option value="">Последний</option>
-                    {history?.map((r) => (
-                      <option value={r.run_id} key={r.run_id}>
-                        {time(r.finished_at)} · {r.run_id.slice(0, 8)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <Detail
-                key={task + view + data.run_id}
-                run={data}
-                task={task}
-                view={view}
-                segment={params.get('segment') ?? ''}
-                change={change}
-              />
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
+  return <div className="ml-panel-wrap lab-scope" data-task={task}>
+    {((history?.length ?? 0) > 0 || data) && <div className="ml-row lab-context">
+      <p>{data && <><b>{data.source === 'synthetic' ? 'Синтетические данные' : 'Исторические данные'}</b> · {time(data.finished_at)} · {data.run_id.slice(0, 8)}</>}</p>
+      <label>Расчёт
+        <select value={id} onChange={e => changeRun(e.target.value)}>
+          <option value="">Последний</option>
+          {id && !history?.some(r => r.run_id === id) && <option value={id}>{id.slice(0, 8)}</option>}
+          {history?.map(r => <option value={r.run_id} key={r.run_id}>{time(r.finished_at)} · {r.run_id.slice(0, 8)}</option>)}
+        </select>
+      </label>
+    </div>}
+    {error && !id && <div className="notice lab-tools">
+      <span>Расширенная аналитика недоступна. {error}</span>
+      <button type="button" className="ghost sm" onClick={reload}>Повторить</button>
+    </div>}
+    {error && id && <>
+      <LoadState error={error} loading={false} reload={reload} />
+      <div><button className="ghost sm" type="button" onClick={() => changeRun('')}>Открыть последний расчёт</button></div>
+    </>}
+    {!data && !error && <LoadState error="" loading reload={reload} />}
+    {data && <Lead task={task} run={data} />}
+    {task === 'retrieval' && !id && data?.source !== 'synthetic' && (data || error) && <LiveIndex />}
+    {(data || (error && !id)) && children}
+    {data && <Details key={task + data.run_id} task={task} run={data} />}
+  </div>;
 }

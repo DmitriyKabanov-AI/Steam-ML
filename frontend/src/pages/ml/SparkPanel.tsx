@@ -67,6 +67,12 @@ export default function SparkPanel({spark}:{spark:Rec}){
         <Metric label="Сумма этапов" value={duration(stages.length?total:spark.total_seconds)}/>
         <Metric label="Доля отбора" value={percent(selectionShare)} title={scope}/>
         <Metric label="Режим ML" value={txt(spark.ml_mode)}/>
+        <Metric label="CPU · среднее по квоте" value={percent(spark.cpu_avg_pct)} title="С учётом длительности этапов и квоты каждого контейнера"/>
+        <Metric label="CPU · среднее в ядрах" value={isNum(spark.cpu_avg_cores)?fmt(spark.cpu_avg_cores,2):'—'}/>
+        <Metric label="Доля CPU сервера" value={percent(spark.cpu_host_pct)} title={`Учитываются только этапы с замерами, без нагрузки других сервисов. Ядер на сервере по настройке RADAR_HOST_CPUS — ${numberText(spark.host_cpus)}.`}/>
+        <Metric label="CPU · время с замерами" value={duration(spark.cpu_measured_seconds)}/>
+        <Metric label="Векторы · рассчитано" value={fmtInt(spark.vectors_encoded)}/>
+        <Metric label="Векторы · из кеша" value={fmtInt(spark.vectors_reused)}/>
         <Metric label="CPU · пик" value={percent(spark.cpu_peak_pct)}/>
         <Metric label="RAM · пик" value={gib(spark.ram_peak_gib)}/>
         <Metric label="RAM · лимит" value={gib(spark.ram_limit_gib)}/>

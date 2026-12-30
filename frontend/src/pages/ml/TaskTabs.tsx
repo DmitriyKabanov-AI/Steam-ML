@@ -14,8 +14,8 @@ export default function TaskTabs({ active, onChange, statuses = {}, scope }: { a
   const { ref, box } = useIndicator<HTMLDivElement>(active, '[aria-selected=true]');
 
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
-  }, [active, ref]);
+    ref.current?.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({ inline: sections ? 'nearest' : 'center', block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  }, [active, ref, sections]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = tabs.findIndex(t => t.id === active);

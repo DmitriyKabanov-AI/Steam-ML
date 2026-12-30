@@ -1,40 +1,8 @@
 .lab-scope,
 .lab-single,
 .lab-plot,
-.lab-nav,
 .lab-scope .ml-grid-2 > * {
   min-width: 0;
-}
-.lab-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  border-bottom: 1px solid var(--line);
-  margin-top: -6px;
-}
-.lab-nav button.ghost {
-  position: relative;
-  padding: 9px 5px 12px;
-  min-height: 40px;
-  color: var(--muted);
-  font-size: 13px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  box-shadow: none;
-  transform: none;
-}
-.lab-nav button:hover,
-.lab-nav button[aria-current] {
-  color: var(--ink);
-}
-.lab-nav button[aria-current]::before {
-  content: '';
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 2px;
-  background: var(--accent);
-  border-radius: 4px;
 }
 .lab-context,
 .lab-tools,
@@ -103,18 +71,6 @@
   max-width: 100%;
 }
 @media (max-width: 700px) {
-  .lab-nav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: thin;
-  }
-  .lab-nav button {
-    flex: 0 0 auto;
-    white-space: nowrap;
-  }
-  .lab-nav button[aria-current]::before {
-    bottom: 0;
-  }
   .lab-context label,
   .lab-context select {
     width: 100%;
@@ -132,3 +88,10 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.lab-scope .ml-details[open] > .lab-data { margin-top: 16px }
+.lab-scope .ml-details > summary { cursor: pointer }
+.lab-scope .lab-context p { margin: 0 }
+.lab-scope .ml-grid-2 { align-items: start }
+.lab-scope .ml-grid-2:has(> :only-child) { grid-template-columns: minmax(0, 1fr) }
+.lab-scope .lab-tools label { max-width: 100% }

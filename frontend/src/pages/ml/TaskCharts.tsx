@@ -28,18 +28,19 @@ function ChartPanel({ id, title, note, children }: { id: string; title: string; 
 function HitCharts({ task, metrics, models }: Props) {
   const t = useChartTokens();
   const dist = asRec(metrics.hit_distribution);
-  const prevalence = isNum(dist.train_prevalence) ? dist.train_prevalence : undefined;
+  const prevalence = metricValue(metrics, 'hit_baseline', 'pr_auc');
   const rows = useMemo<ScoreRow[]>(() => models
     .filter(r => hasReport(metrics, task, r.id) && (metricValue(metrics, r.id, 'pr_auc') !== undefined || metricValue(metrics, r.id, 'roc_auc') !== undefined))
     .map(r => ({ name: r.name, baseline: !!r.baseline, pr: metricValue(metrics, r.id, 'pr_auc'), roc: metricValue(metrics, r.id, 'roc_auc') })), [metrics, models, task]);
   const thresholds = useMemo(() => Object.entries(asRec(dist.threshold_sensitivity)).filter((e): e is [string, number] => isNum(e[1])).sort((a, b) => Number(a[0]) - Number(b[0])), [dist]);
   const scoreOption = useMemo(() => hitScoresOption(rows, prevalence, t), [rows, prevalence, t]);
-  const thresholdOpt = useMemo(() => thresholdOption(thresholds, '500', t), [thresholds, t]);
+  const current = isNum(dist.hit_min_reviews) ? String(dist.hit_min_reviews) : '';
+  const thresholdOpt = useMemo(() => thresholdOption(thresholds, current, t), [thresholds, current, t]);
 
   return (
     <div className={thresholds.length ? 'ml-grid-2' : ''}>
       {rows.length > 0 && (
-        <ChartPanel id="ml-chart-scores" title="PR-AUC и ROC-AUC против baseline" note={<>Пунктир — доля хитов{prevalence !== undefined ? ` (${fmtPct(prevalence, 1)})` : ''}: PR-AUC случайного угадывания. ROC-AUC случайной модели равен 0,5.</>}>
+        <ChartPanel id="ml-chart-scores" title="PR-AUC и ROC-AUC против baseline" note={<>Пунктир — доля хитов на тесте{prevalence !== undefined ? ` (${fmtPct(prevalence, 1)})` : ''}: PR-AUC случайного угадывания. ROC-AUC случайной модели равен 0,5.</>}>
           <Chart exportable label="PR-AUC и ROC-AUC по моделям" height={320} option={scoreOption} />
           <p className="sr-only">{rows.map(r => `${r.name}: PR-AUC ${fmt(r.pr, 4)}, ROC-AUC ${fmt(r.roc, 4)}`).join('; ')}.</p>
         </ChartPanel>

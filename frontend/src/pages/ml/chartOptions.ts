@@ -20,7 +20,7 @@ export function hitScoresOption(rows: ScoreRow[], prevalence: number | undefined
   const series: NonNullable<EChartsOption['series']> = [bar('pr', 'PR-AUC', t.s1), bar('roc', 'ROC-AUC', t.s2)];
   if (isNum(prevalence)) {
     (series as unknown[]).push({
-      name: `Доля хитов в train, ${fmtPct(prevalence, 1)}`, type: 'line', data: [], symbol: 'none',
+      name: `Доля хитов на тесте, ${fmtPct(prevalence, 1)}`, type: 'line', data: [], symbol: 'none',
       lineStyle: { type: 'dashed', width: 1.5, color: t.ink }, itemStyle: { color: t.ink },
       markLine: { silent: true, symbol: 'none', animation: false, label: { show: false }, lineStyle: { type: 'dashed', width: 1.5, color: t.ink }, data: [{ yAxis: prevalence }] },
     });
@@ -40,7 +40,7 @@ export function thresholdOption(rows: [string, number][], current: string, t: Ch
   return {
     grid: { left: 8, right: 12, top: 28, bottom: 6, containLabel: true },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v: unknown) => fmtPct(isNum(v) ? v / 100 : Number(v) / 100, 2) },
-    xAxis: { type: 'category', name: 'Минимум отзывов за 90 дней', nameLocation: 'middle', nameGap: 32, nameTextStyle: axisName, data: rows.map(([k]) => (k === current ? `${k} (принято)` : k)), axisTick: { show: false } },
+    xAxis: { type: 'category', name: 'Минимум отзывов за период', nameLocation: 'middle', nameGap: 32, nameTextStyle: axisName, data: rows.map(([k]) => (k === current ? `${k} (принято)` : k)), axisTick: { show: false } },
     yAxis: { type: 'value', min: 0, axisLabel: { formatter: (v: number) => `${fmt(v, 0)}%` }, splitLine: { lineStyle: { color: t.line } } },
     series: [{
       name: 'Доля хитов', type: 'bar', barMaxWidth: 46,

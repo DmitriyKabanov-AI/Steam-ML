@@ -4,23 +4,55 @@ A reproducible data engineering and machine learning project for Steam game rese
 
 ## Аналитика шести задач
 
-Раздел «Качество моделей» позволяет проверить, как модель распознаёт хиты, оценивает рейтинг и жанры, сравнить поиск и сегменты и изучить рынок. На вкладке «Обзор» внутри задачи остаётся опубликованный отчёт. Дополнительные экраны читают версионированный снимок. Выбор исторического расчёта не меняет модель в API.
+В разделе «Качество моделей» шесть вкладок. У каждой свой набор графиков и таблиц. Расчёт выбирается над графиками. Исторический снимок сохраняет собственные модели, время, выборки и графики. Текущий каталог ClickHouse показывается отдельно только для последнего рабочего отчёта.
 
-### Быстрый старт для существующей установки
+| Вкладка | Что проверить |
+|---|---|
+| Успешность релиза | PR-кривые, калибровка, ошибки и порог решения, динамика хитов и бэктест |
+| Рейтинг игры | Прогноз и факт по месяцам, ошибки рейтинга Вилсона, отклонения по играм и SHAP |
+| Жанры по описанию | F1 и размер тестовой выборки по каждому жанру, новые метки и бэктест |
+| Семантический поиск | Охват выдачи, размер индекса по годам, качество ранжирования при наличии разметки |
+| Сегменты игр | Размеры групп, частые жанры и примеры игр отдельно для K-Means и Gaussian Mixture |
+| Обзор рынка | Релизы, доля хитов, рейтинги и срезы по жанрам и студиям |
 
-Распакуйте патч в корень Steam Launch Radar с текущим Compose и настройками. Для работающих сервисов выполните из корня проекта
+### Обновление существующей установки
+
+Перед применением лимитов дождитесь завершения активных задач в затронутых сервисах. Из корня проекта с актуальными файлами и локальными настройками выполните
 
 ```bash
-docker compose --profile frontend run --rm --build --no-deps frontend && docker compose restart api
+docker compose config --quiet
+docker compose --profile frontend run --rm --build --no-deps frontend
+docker compose up -d --no-deps engine notebook api
+docker compose up -d --no-deps airflow
 ```
 
-Если есть опубликованные веса, локальный энкодер и обработанные таблицы этого запуска, подготовьте новый снимок без повторной публикации. Команда пересчитает бэктест и обучит сравнительную текстовую модель.
+Последняя команда нужна при использовании Airflow. ClickHouse должен быть запущен. Для существующих весов, соответствующих обработанных таблиц и локального энкодера можно обновить аналитику отдельно
 
 ```bash
-docker compose exec -T engine python -m utils.analytics.pipeline
+docker compose exec -T engine python -m scripts.analytics --build-only
 ```
 
-Для остановленной установки с заполненным окружением используйте `make up`. Для новой выборки пройдите тетради 00–06 по порядку. Если промежуточные файлы уже удалены, следуйте [инструкции восстановления](docs/RUNBOOK.md). Старый обзор можно открыть и без снимка. Проверки без производственных данных описаны ниже.
+Этот расчёт сохраняет новый снимок с бэктестом. Для старых весов он обучит недостающие сравнительные модели. Боевые модели в API сохранятся. Если таблицы очищены, сначала восстановите их в ноутбуках 00–01. Для нового обучения и публикации выполните 02–03. Ноутбук 04 предназначен для отдельной очистки после проверки результата.
+
+### Ресурсы и кеш
+
+Профиль рассчитан на указанный для проекта сервер с 24 CPU и 50 ГБ памяти. Лимиты задаются в Compose и применяются при пересоздании соответствующих контейнеров. Тяжёлые запуски Engine, Airflow и Jupyter выполняйте по очереди. Spark работает в контейнере запуска. Объём памяти драйвера остался в параметре `SPARK_DRIVER_MEMORY` (18 ГиБ в профиле сервера).
+
+| Параметр Compose | По умолчанию | Назначение |
+|---|---:|---|
+| `RADAR_JOB_CPUS` | 20 | Лимит каждого вычислительного контейнера. Для Jupyter доступен отдельный `JUPYTER_CPUS` |
+| `RADAR_SPARK_CORES` | 16 | Локальные потоки Spark |
+| `RADAR_ML_THREADS` | 20 | Общий бюджет на этапе ML, внутри контейнера передаётся как `ML_THREADS` |
+| `EMBEDDING_WORKERS`, `EMBEDDING_BATCH_SIZE` | 4, 64 | До четырёх процессов по пять потоков на большом каталоге. Бюджет ограничен доступной квотой CPU |
+| `RADAR_ENGINE_MEM_LIMIT` | 29g | Лимит Engine |
+| `RADAR_AIRFLOW_MEM_LIMIT`, `JUPYTER_MEM_LIMIT` | 24g | Лимит каждого из двух сервисов |
+| `RADAR_HOST_CPUS` | 24 | Знаменатель для оценки доли CPU сервера. Укажите доступные Docker ядра |
+
+Для изменения старых настроек `ENGINE_CPUS`, `SPARK_CORES`, `ML_THREADS`, `ENGINE_MEM_LIMIT` и `AIRFLOW_MEM_LIMIT` в локальном .env используйте соответствующие имена с префиксом `RADAR_` из таблицы. Память API и ClickHouse сохранена.
+
+20 из 24 CPU дают потолок около 83% для одного активного контейнера. Средняя загрузка зависит от вычислений и ввода-вывода. Во вкладке «Данные по моделям» отображаются взвешенная загрузка CPU, число занятых ядер и время с замерами. Доля CPU сервера охватывает записанные этапы пайплайна. Суммарную нагрузку всех сервисов можно наблюдать через `docker stats`.
+
+Замороженный энкодер обрабатывает каталог один раз. Временный файл `models/artifacts/training/vectors.npz` привязывает нормированные векторы к содержимому энкодера, App ID и описанию. Индекс и аналитика используют подходящие строки независимо от порядка. Новые и изменённые описания рассчитываются отдельно. Обновление Steam использует собственное рабочее пространство. Очистка обучающих файлов удаляет и кеш.
 
 ```mermaid
 flowchart LR
@@ -46,24 +78,20 @@ flowchart LR
 | `RADAR_ANALYTICS_MODE` | По умолчанию project. Режим synthetic только для изолированных проверок. |
 | `RADAR_ROOT`, `RADAR_API_URL` | Корень проекта и базовый адрес API для тетрадей. |
 | `RADAR_CHECK_DIR`, `RADAR_NOTEBOOK_ENGINE` | Папка тестов и выбор nbconvert либо papermill. |
-| `ML_THREADS` | Потоки CatBoost. Настраиваются в пределах лимитов текущего контейнера. |
 
-Новые переменные, отсутствующие в Compose, передавайте через `docker compose exec -e` либо окружение ядра Jupyter. Параметры из локального .env не попадают в контейнер автоматически, если Compose их не передаёт.
-
-Модели сравниваются внутри задачи. Для хита важны высокая PR-AUC и низкий Brier, для рейтинга — низкая MAE, для жанров — высокий Micro-F1, для поиска — NDCG@K. Выбор порога зависит от цены ошибок. Выигрыш по одной метрике не гарантирует экономии. Подробнее в [описании метрик](docs/METRICS.md) и [результатах проверки](REPORT.md).
+Для оценки поиска укажите в `RADAR_QRELS` путь внутри контейнера к JSON-массиву из 1–500 записей. Каждая запись содержит `query_app_id` из теста и список `relevant_app_ids` из первых 10 000 игр обучающей выборки. Все методы сравниваются при одинаковом K до 10. Без разметки измеряется только охват выдачи по выборке до 128 запросов. Метрики релевантности в этом случае отсутствуют. Гибридный поиск усредняет сходство TF-IDF и плотных векторов. LSA обучается на текстах кандидатов. Кластеризация сравнивается на одних и тех же векторах до 2 000 тестовых игр. Числа групп у алгоритмов независимы.
 
 ### Проверки в изолированной среде
 
 ```bash
-python -m venv .venv-analytics
-. .venv-analytics/bin/activate
-python -m pip install -r requirements-analytics.txt
-make lint
-make test
-make notebooks-check
+python -m pip install pytest nbconvert
+python -m scripts.selfcheck
+python -m pytest -q
+RADAR_ANALYTICS_MODE=synthetic RADAR_CHECK_DIR=/tmp/steam-checks SPARK_MASTER='local[16]' PYTHONPATH=. python tests/spark_parity.py
+cd frontend && npm ci && npm run build
 ```
 
-Синтетические проверки не требуют ключей, внешнего каталога Steam и работающей базы. Для `make spark-check` нужна Java. Для `make build` и `make browser-check` нужны Node, npm и Chromium. Инструкции по запуску и откату приведены в [RUNBOOK](docs/RUNBOOK.md). Показатели ниже относятся к прежнему серверному запуску, их нельзя смешивать с синтетическим отчётом из архива.
+Проверки предполагают установленное окружение проекта. Для варианта без ZMQ установите `papermill` и задайте `RADAR_NOTEBOOK_ENGINE=papermill`. Тест выполняет пять ноутбуков на синтетических данных до шага подтверждения удаления. Исторические результаты ниже относятся к прежнему серверному запуску.
 
 ## Project status — 2026-12-17
 
@@ -257,10 +285,13 @@ Features use description, genres, categories, price, languages, platforms, age, 
 
 | Task | Baseline | Model |
 |---|---|---|
-| Multilabel genres | TF-IDF + OneVsRest LogisticRegression | Sentence embeddings + OneVsRest LogisticRegression |
-| Hit classification | Constant training prevalence | CatBoost + validation-only logistic calibration |
-| Rating regression | Training genre mean rating | CatBoostRegressor |
-| Semantic retrieval | — | Normalized sentence embeddings + exact cosine distance in ClickHouse |
+| Multilabel genres | TF-IDF + OneVsRest LogisticRegression | Sentence embeddings + LogisticRegression, TF-IDF + LinearSVC |
+| Hit classification | Constant training prevalence | CatBoost with and without calibration, Logistic Regression, Random Forest |
+| Rating regression | Training genre mean rating | CatBoostRegressor, Ridge, Random Forest |
+| Semantic retrieval | TF-IDF | Sentence embeddings, LSA, hybrid ranking |
+| Segmentation | K-Means | Diagonal Gaussian mixture |
+
+Comparisons use chronological holdouts. Validation determines the cost-sensitive hit threshold when both costs are supplied. Serving still uses calibrated CatBoost, CatBoost regression, the embedding-based genre classifier and cosine search in ClickHouse. The additional models are evaluated offline.
 
 The hit rule is at least 500 reviews and at least 80% positive in the first 90 days. The report includes training threshold sensitivity at 100, 500 and 1,000 reviews. The rating target is the Wilson lower confidence bound of the positive-vote share (0 to 1); it is not the raw approval percentage.
 
@@ -333,20 +364,13 @@ Open JupyterLab and run one notebook at a time. Use Python 3 and **Run All Cells
 
 | Notebook | Work |
 |---|---|
-| 00_download_data | Full source scan, temporary Parquet, Spark profiles and checkpoints |
-| 01_data_profile_eda | Schemas, missing data, sizes, date/vote/year profiles |
-| 02_spark_features_clickhouse | Time policy, bucket dedup, labels, history, leakage checks, serving tables |
-| 03_genre_classification | Genre baselines and text embeddings |
-| 04_hit_classification | CatBoost, calibration and SHAP |
-| 05_rating_regression | Wilson regression, genre baseline and SHAP |
-| 06_evaluation_publish | Actual reports, final models, local encoder, vector index, API checks |
-| 07_cleanup_datasets | Historical cleanup; defer until candidate publication succeeds |
-| 08_incremental_steam_update | Manual alternative to Airflow: metadata, probe, resumable collection |
-| 09_steam_features_retrain | Candidate Spark features, training and evaluation |
-| 10_steam_publish | Candidate serving tables and vector index; explicit publication |
-| 11_steam_cleanup | Explicit cleanup of candidate workspace and rollback copies |
+| 00_download_data | Download and checkpoint source datasets |
+| 01_data_preparation | Audit, deduplication, historical features, time splits and ClickHouse |
+| 02_model_training | Train genre, hit and rating models and comparative estimators |
+| 03_evaluation_analytics | Publish the serving bundle and index, calculate backtests, search, segments and market reports |
+| 04_cleanup_datasets | Preview storage and confirm cleanup separately |
 
-The current server has 50 GB RAM and 24 CPU cores in total. The configured notebook limit is 27 GiB and 8 CPU cores; Spark uses `local[6]` with an 18 GiB driver heap inside that limit. These are limits, not reservations. Avoid simultaneous heavy workloads across projects. Spark is local to the notebook; there is no separate Spark Master in this project. A Spark UI, if separately mapped, exists only during a live session.
+The server resource profile is documented above. Local Spark uses 16 threads with the existing 18 GiB driver heap. Container limits are ceilings and do not reserve RAM.
 
 ### Local server URLs
 

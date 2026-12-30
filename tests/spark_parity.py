@@ -1,12 +1,13 @@
 """Cross-check the original Spark implementation without writing to ClickHouse."""
 
+import os
 import numpy as np
 import pandas as pd
 from pyspark.sql import SparkSession
 
-from utils.analytics.source import generate, is_demo, output, prepare, processed, put, settings, work
-from utils.history import spark_history
-from utils.matrix import HISTORY
+from scripts.analytics import generate, is_demo, output, prepare, processed, put, settings, work
+from scripts.common import spark_history
+from scripts.analytics_metrics import HISTORY
 
 if __name__ == "__main__":
     if not is_demo():
@@ -14,7 +15,7 @@ if __name__ == "__main__":
     generate(work() / "raw", settings())
     prepare()
     spark = (
-        SparkSession.builder.master("local[2]")
+        SparkSession.builder.master(os.getenv("SPARK_MASTER", "local[2]"))
         .appName("Steam-history-parity")
         .config("spark.sql.shuffle.partitions", "4")
         .config("spark.ui.enabled", "false")
@@ -46,7 +47,7 @@ if __name__ == "__main__":
         np.testing.assert_array_equal(actual.index, expected.index)
         np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6, equal_nan=True)
         result = {
-            "spark": spark.version,
+            "spark": spark.version, "parallelism": spark.sparkContext.defaultParallelism,
             "rows": len(actual),
             "features": len(HISTORY),
             "max_absolute_error": float(np.nanmax(abs(actual - expected))),

@@ -4,6 +4,7 @@ import Chart from '../../../components/Chart';
 import { useChartTokens } from '../chartTokens';
 import { downloadCSV } from './DataTable';
 import theme from './theme.json';
+import { genreLabel } from '../../Analytics';
 import { caption } from './labels';
 
 type Pair = [string | number, number] | [number, number, number];
@@ -93,7 +94,11 @@ export default function Plot({ source, ...props }: ComponentProps<typeof Chart> 
 }
 
 const translated: Record<string, string> = {
-  review_hist: 'Количество отзывов за окно наблюдения',
+  review_hist: 'Распределение числа отзывов в обучении',
+  clusters: 'Размеры сегментов · K-Means',
+  time_rating: 'Рейтинг Вилсона по месяцам · CatBoost',
+  time_hit: 'Доля хитов по месяцам · CatBoost после калибровки',
+  prediction: 'Факт и прогноз рейтинга · CatBoost',
   wilson_hist: 'Распределение рейтинга Вилсона',
   genres_f1: 'F1 по каждому жанру',
   hit_prevalence: 'Доля хитов при разных порогах отзывов',
@@ -112,8 +117,12 @@ export function ChartPanel({ spec: s }: { spec: Spec }) {
       s.series[0]?.points.map((p) =>
         s.kind === 'hist'
           ? Number(p[0]).toLocaleString('ru-RU', { maximumFractionDigits: 3 })
-          : caption(String(p[0])),
+          : s.task === 'genre' ? genreLabel(String(p[0])) : caption(String(p[0])),
       ) ?? [];
+    if (s.kind === 'time') {
+      const categories = new Set(s.series.flatMap(l => l.points.map(p => caption(String(p[0])))));
+      names.splice(0, names.length, ...Array.from(categories).sort());
+    }
     const category = {
       type: 'category' as const,
       data: names,
@@ -142,8 +151,8 @@ export function ChartPanel({ spec: s }: { spec: Spec }) {
           name: caption(l.name),
           type: 'line',
           showSymbol: l.points.length < 24,
-          lineStyle: { width: 2, type: ['Идеал', 'Случайная модель'].includes(l.name) ? 'dashed' : 'solid' },
-          data: categorical ? l.points.map((p) => p[1]) : l.points,
+          lineStyle: { width: 2, type: ['Идеал', 'Случайная модель', 'hit_baseline'].includes(l.name) ? 'dashed' : 'solid' },
+          data: categorical ? names.map(name => l.points.find(p => caption(String(p[0])) === name)?.[1] ?? null) : l.points,
           markPoint: s.optimum
             ? {
                 data: [{ name: 'Оптимум', coord: s.optimum, value: s.optimum[0].toFixed(3) }],
@@ -160,7 +169,7 @@ export function ChartPanel({ spec: s }: { spec: Spec }) {
       };
     });
     return {
-      color: [colors['series-1'], colors['series-2'], colors['series-3'], colors['series-4']],
+      color: [colors['series-1'], colors['series-2'], colors['series-3'], colors['series-4'], colors.up, colors.muted],
       textStyle: { fontFamily: colors.font },
       legend: { type: 'scroll', top: 0, left: 0, right: 0, textStyle: { color: t.muted } },
       grid: { left: 6, right: 18, top: 65, bottom: 40, containLabel: true },

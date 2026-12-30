@@ -1,10 +1,16 @@
 """Steam Launch Radar — data_store. Consolidated from: search(1), load_clickhouse(1), publish(1)."""
 from __future__ import annotations
 
+import hashlib
+import multiprocessing
+import os
+from concurrent.futures import ProcessPoolExecutor
+from zipfile import BadZipFile
+
+import numpy as np
 import pandas as pd
 import shutil
-from pathlib import Path
-from scripts.common import CORE, ART, client, config, ROOT, REPORT, guard, MIB
+from scripts.common import CORE, ART, client, ROOT, REPORT, guard, MIB
 from functools import lru_cache
 import pyarrow.dataset as ds
 from scripts import telemetry
@@ -23,23 +29,120 @@ def encoder():
         raise RuntimeError("Published local encoder missing")
     return _encoder_cached(published, max(marker.stat().st_mtime_ns, published.stat().st_mtime_ns))
 
-def build():
+def _encoder_id(path):
+    # Reuse only vectors produced by exactly these weights and tokenizer files.
+    digest = hashlib.sha256(b"normalized-v1")
+    for item in sorted(path.rglob("*")):
+        if item.is_file():
+            digest.update(str(item.relative_to(path)).encode())
+            with item.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+    return digest.hexdigest()
+
+
+def _load_cpu_encoder(path, threads):
+    import torch
     from sentence_transformers import SentenceTransformer
+
+    torch.set_num_threads(threads)
+    return SentenceTransformer(str(path), device="cpu", local_files_only=True)
+
+
+def _init_worker(path, threads):
+    global _worker_encoder
+    _worker_encoder = _load_cpu_encoder(path, threads)
+
+
+def _encode_chunk(item):
+    texts, batch = item
+    return _worker_encoder.encode(texts, batch_size=batch, normalize_embeddings=True, show_progress_bar=False)
+
+
+def _encode_missing(texts, path, workers, threads, batch):
+    if workers == 1:
+        enc = _load_cpu_encoder(path, threads)
+        return enc.encode(texts, batch_size=batch, normalize_embeddings=True, show_progress_bar=False)
+    # Spawn before importing PyTorch in workers. Each process owns one model and
+    # a bounded intra-op pool. map preserves input order across uneven chunks.
+    size = batch * 8
+    chunks = [(texts[i:i + size], batch) for i in range(0, len(texts), size)]
+    with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
+                             initializer=_init_worker, initargs=(path, threads)) as pool:
+        parts = []
+        for i, part in enumerate(pool.map(_encode_chunk, chunks), 1):
+            parts.append(part)
+            if i % 10 == 0 or i == len(chunks):
+                print(f"Encoded {min(i * size, len(texts)):,}/{len(texts):,} descriptions", flush=True)
+    return np.concatenate(parts)
+
+
+def catalog_vectors(frame, path, cache, *, save=False):
+    """Match by app and text, even when Parquet order or search coverage changes."""
+    if frame.empty or frame.app_id.isna().any() or frame.app_id.duplicated().any():
+        raise ValueError("Expected unique catalog IDs")
+    if not (path / "modules.json").is_file():
+        raise RuntimeError("Trained text encoder is missing")
+    texts = frame.description.fillna("").astype(str).tolist()
+    keys = [hashlib.sha256(f"{int(app)}:{text}".encode()).hexdigest()
+            for app, text in zip(frame.app_id, texts)]
+    signature = _encoder_id(path)
+    positions = {}
+    if cache.is_file():
+        try:
+            with np.load(cache, allow_pickle=False) as data:
+                if data["encoder"].item() == signature:
+                    old = data["vectors"]
+                    ids = data["keys"].tolist()
+                    if (old.ndim == 2 and old.shape[0] == len(ids) and old.shape[1]
+                            and np.isfinite(old).all() and len(set(ids)) == len(ids)):
+                        positions = {key: i for i, key in enumerate(ids)}
+        except (BadZipFile, ValueError, KeyError, OSError, EOFError, TypeError):
+            print("Embedding cache unreadable, recomputing", flush=True)
+    missing = [i for i, key in enumerate(keys) if key not in positions]
+    reused = len(keys) - len(missing)
+    budget = telemetry.ml_threads()
+    batch = max(1, int(os.getenv("EMBEDDING_BATCH_SIZE", "64")))
+    workers = min(budget, max(1, int(os.getenv("EMBEDDING_WORKERS", "1"))),
+                  max(1, len(missing) // (8 * batch)))
+    limit = telemetry.Resources().limit
+    if limit:
+        workers = min(workers, max(1, int(limit / (3 * 1024**3)) - 1))
+    threads = budget // workers
+    print(f"Vectors: {reused:,} reused, {len(missing):,} missing", flush=True)
+    telemetry.encoding_stats(reused, len(missing), workers if missing else 0, threads if missing else 0, batch)
+    if missing:
+        fresh = np.asarray(_encode_missing([texts[i] for i in missing], path, workers, threads, batch),
+                           dtype=np.float32)
+        if fresh.ndim != 2 or fresh.shape[0] != len(missing) or not fresh.shape[1] or not np.isfinite(fresh).all():
+            raise ValueError("Invalid encoder output")
+        vectors = np.empty((len(keys), fresh.shape[1]), dtype=np.float32)
+        vectors[missing] = fresh
+    else:
+        vectors = np.empty((len(keys), old.shape[1]), dtype=np.float32)
+    if reused:
+        keep = [i for i, key in enumerate(keys) if key in positions]
+        vectors[keep] = old[[positions[keys[i]] for i in keep]]
+    if save and missing:
+        guard(vectors.nbytes + len(keys) * 256)
+        tmp = cache.with_suffix(".tmp.npz")
+        np.savez(tmp, encoder=signature, keys=keys, vectors=vectors)
+        tmp.replace(cache)
+    return vectors
+
+
+def build():
     df=pd.read_parquet(CORE/'catalog')
     staged=ART/'training/encoder'
-    if not (staged/'modules.json').exists(): raise RuntimeError('Trained text encoder is missing')
-    enc=SentenceTransformer(str(staged),device='cpu',local_files_only=True)
+    vectors = catalog_vectors(df, staged, staged.parent / "vectors.npz")
     ch=client()
     try:
         ch.command('DROP TABLE IF EXISTS marts.embeddings_stage'); ch.command('CREATE TABLE marts.embeddings_stage AS marts.embeddings')
-        from scripts.common import guard
-        if df.empty: raise ValueError("Empty catalog")
-        from scripts import telemetry
         telemetry.rows(len(df),'игр в индексе')
-        for start in range(0,len(df),256):
+        for start in range(0,len(df),1024):
             guard()
-            b=df.iloc[start:start+256]; vectors=enc.encode(b.description.tolist(),normalize_embeddings=True)
-            ch.insert('marts.embeddings_stage',[(int(r.app_id),str(r.name),str(r.genres) if pd.notna(r.genres) else '',r.release_date,v.tolist()) for r,v in zip(b.itertuples(index=False),vectors)])
+            b=df.iloc[start:start+1024]
+            ch.insert('marts.embeddings_stage',[(int(r.app_id),str(r.name),str(r.genres) if pd.notna(r.genres) else '',r.release_date,v.tolist()) for r,v in zip(b.itertuples(index=False),vectors[start:start+1024])])
         count, unique = ch.query("SELECT count(), uniqExact(app_id) FROM marts.embeddings_stage").result_rows[0]
         if count != len(df) or unique != len(df):
             raise RuntimeError("Embedding staging count mismatch")

@@ -20,3 +20,5 @@
 }
 
 :root[data-theme=dark] .ml-analytics-tabs { background: var(--bg) }
+
+.ml-analytics-tabs > .ml-tab { scroll-snap-align: center }

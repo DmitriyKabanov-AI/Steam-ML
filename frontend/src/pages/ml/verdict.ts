@@ -49,9 +49,9 @@ function trustItems(task: TaskDef, m: Metrics, best: ModelDef, baseline: ModelDe
         : { tone: 'warn', text: `Вероятности не точнее baseline: Brier ${fmt(br, 4)} против ${fmt(bb, 4)}.` });
     }
     const f1 = v('f1');
-    if (f1 !== undefined) out.push({ tone: 'warn', text: `F1 при выбранном пороге — ${fmt(f1, 3)}${b('f1') !== undefined ? ` (у baseline ${fmt(b('f1'), 3)})` : ''}: жёсткое решение «хит или нет» остаётся неточным, опирайтесь на вероятность и место в списке.` });
-    const prev = asRec(asRec(m.hit_distribution)).train_prevalence;
-    if (isNum(prev)) out.push({ tone: 'info', text: `Хиты редки (${fmtPct(prev, 1)} в обучающей выборке), поэтому среди высоких оценок всегда много ложных срабатываний.` });
+    if (f1 !== undefined) out.push({ tone: 'info', text: `F1 при выбранном пороге — ${fmt(f1, 3)}${b('f1') !== undefined ? ` (у baseline ${fmt(b('f1'), 3)})` : ''}.` });
+    const prev = asRec(m.hit_distribution).train_prevalence;
+    if (isNum(prev)) out.push({ tone: 'info', text: `Хиты составляют ${fmtPct(prev, 1)} обучающей выборки.` });
   } else if (task.id === 'rating') {
     const r2 = v('r2');
     if (r2 !== undefined) out.push(r2 > 0

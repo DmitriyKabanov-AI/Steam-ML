@@ -24,10 +24,21 @@ x-env: &env
   KAGGLE_KEY: ${KAGGLE_KEY:-}
   HF_HOME: /app/data/cache
   SPARK_CONF_DIR: /app/spark
-  SPARK_MASTER: local[${SPARK_CORES:-4}]
+  SPARK_MASTER: local[${RADAR_SPARK_CORES:-16}]
   SPARK_SHUFFLE_PARTITIONS: ${SPARK_SHUFFLE_PARTITIONS:-32}
   PYSPARK_SUBMIT_ARGS: --driver-memory ${SPARK_DRIVER_MEMORY:-5g} pyspark-shell
-  ML_THREADS: ${ML_THREADS:-4}
+  ML_THREADS: ${RADAR_ML_THREADS:-20}
+  # Independent CPU encoders share the ML budget. Keep nested BLAS pools small.
+  EMBEDDING_WORKERS: ${EMBEDDING_WORKERS:-4}
+  EMBEDDING_BATCH_SIZE: ${EMBEDDING_BATCH_SIZE:-64}
+  TOKENIZERS_PARALLELISM: 'false'
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+  OMP_NUM_THREADS: '1'
+  RADAR_HOST_CPUS: ${RADAR_HOST_CPUS:-24}
+  RADAR_QRELS: ${RADAR_QRELS:-}
+  RADAR_COST_FP: ${RADAR_COST_FP:-}
+  RADAR_COST_FN: ${RADAR_COST_FN:-}
   RADAR_DISK_RESERVE_GIB: ${RADAR_DISK_RESERVE_GIB:-5}
 x-runtime: &runtime
   image: steam-launch-radar-runtime:1.0
@@ -58,8 +69,8 @@ services:
   engine:
     <<: *runtime
     command: [sleep, infinity]
-    mem_limit: ${ENGINE_MEM_LIMIT:-8g}
-    cpus: ${ENGINE_CPUS:-4}
+    mem_limit: ${RADAR_ENGINE_MEM_LIMIT:-29g}
+    cpus: ${RADAR_JOB_CPUS:-20}
     depends_on:
       clickhouse:
         condition: service_healthy
@@ -103,8 +114,8 @@ services:
     volumes:
       - .:/app
       - airflow-data:/airflow
-    mem_limit: ${AIRFLOW_MEM_LIMIT:-9g}
-    cpus: ${ENGINE_CPUS:-4}
+    mem_limit: ${RADAR_AIRFLOW_MEM_LIMIT:-24g}
+    cpus: ${RADAR_JOB_CPUS:-20}
     ports: ['${SERVER_BIND_IP:-10.11.10.204}:${AIRFLOW_HOST_PORT:-18477}:8080']
     depends_on:
       clickhouse:
@@ -126,8 +137,8 @@ services:
       - --ServerApp.allow_remote_access=True
     ports:
       - "${SERVER_BIND_IP}:${JUPYTER_HOST_PORT}:8888"
-    mem_limit: ${JUPYTER_MEM_LIMIT:-${ENGINE_MEM_LIMIT:-8g}}
-    cpus: ${JUPYTER_CPUS:-${ENGINE_CPUS:-4}}
+    mem_limit: ${JUPYTER_MEM_LIMIT:-24g}
+    cpus: ${JUPYTER_CPUS:-${RADAR_JOB_CPUS:-20}}
     depends_on:
       clickhouse:
         condition: service_healthy

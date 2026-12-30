@@ -3,7 +3,7 @@ import './mlNavigation.css';
 import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../../components/ui';
 import { LoadState, useLoad } from '../Analytics';
-import Analysis from './analysis/Analysis';
+import Analysis, { useSnapshot } from './analysis/Analysis';
 import DataSection from './DataSection';
 import MarketSection from './MarketSection';
 import TaskTabs from './TaskTabs';
@@ -40,6 +40,10 @@ function reportVersion(r: Report | undefined): string | undefined {
 export default function MlPage() {
   const report = useLoad<Report>('/dashboard/metrics');
   const [params, setParams] = useSearchParams();
+  const runId = params.get('run') ?? '';
+  const snapshot = useSnapshot(runId);
+  const run = snapshot.data;
+  const refresh = () => { report.reload(); snapshot.reload(); };
   const requested = params.get('tab');
   const active: TabId = isTabId(requested) ? requested : 'hit';
   const section = active === 'data' ? 'data' : 'market';
@@ -50,24 +54,33 @@ export default function MlPage() {
   const navigate = (id: TabId) => {
     const next = new URLSearchParams(params);
     next.set('tab',id);
+    next.delete('view');
+    next.delete('segment');
     setParams(next);
   };
   const data = report.data;
-  const metrics = useMemo(() => data?.metrics ?? {}, [data]);
+  const metrics = useMemo(() => run ? {
+    ...run.models, splits: run.splits,
+    hit_distribution: { ...run.models.hit_distribution, hit_min_reviews: run.config.hit_min_reviews },
+  }
+    : runId ? {} : data?.metrics ?? {}, [data, run, runId]);
   const busy = !data && !report.error;
 
   const statuses = useMemo(() => {
     const out: Partial<Record<TabId, TaskStatus>> = {};
-    if (data) for (const t of TASKS) out[t.id] = taskStatus(t, metrics);
+    if (run || (!runId && data)) for (const t of TASKS) out[t.id] = taskStatus(t, metrics);
+    if (run?.research.probe_count && !run.research.query_count) out.retrieval = 'research';
     return out;
-  }, [data, metrics]);
+  }, [data, metrics, run, runId]);
 
-  const date = reportDate(data), version = reportVersion(data);
+  const selectedReport = active === 'data' ? data : run ?? (!runId && snapshot.error ? data : undefined);
+  const date = reportDate(active === 'data' || !run ? selectedReport : { created_at: run.finished_at });
+  const version = run && active !== 'data' ? undefined : reportVersion(selectedReport);
   const task = taskById(active);
 
   const download = () => {
-    if (!data?.metrics) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    if (!selectedReport) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(selectedReport, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url; a.download = 'Report.json'; a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -78,12 +91,12 @@ export default function MlPage() {
       <header className="page-head ml-head">
         <div>
           <h1>Качество моделей</h1>
-          <p>Как точно модели работают на отложенной выборке, какая из них лучшая и где её пределы.</p>
+          <p>Результаты на отложенных играх, сравнение моделей и динамика рынка Steam.</p>
           {(date || version) && <p className="ml-meta">Отчёт{date ? ` от ${date}` : ''}{version ? `, версия ${version}` : ''}</p>}
         </div>
         <div className="page-actions">
-          <button type="button" className={'ghost' + (busy ? ' is-busy' : '')} onClick={report.reload}><Icon name="refresh" size={16} className="spin-on-busy" />Обновить отчёт</button>
-          <button type="button" disabled={!data?.metrics} onClick={download}><Icon name="download" size={16} />Report.json</button>
+          <button type="button" className={'ghost' + (busy ? ' is-busy' : '')} onClick={refresh}><Icon name="refresh" size={16} className="spin-on-busy" />Обновить отчёт</button>
+          <button type="button" disabled={!selectedReport} onClick={download}><Icon name="download" size={16} />Report.json</button>
         </div>
       </header>
 
@@ -96,15 +109,20 @@ export default function MlPage() {
           <>
             <TaskTabs scope="analytics" active={active} statuses={statuses} onChange={navigate} />
             <div role="tabpanel" id="ml-analytics-panel" aria-labelledby={`ml-analytics-tab-${active}`} tabIndex={-1} className="ml-panel-wrap">
-              <Analysis task={active} refresh={data}>
+              <Analysis task={active} snapshot={snapshot}>
               {task && (
                 <>
-                  <LoadState error={report.error} loading={busy} reload={report.reload} />
-                  {data && !data.metrics && <div className="notice">Отчёт не содержит метрик, поэтому значения не показаны.</div>}
-                  {data && <TaskView key={task.id} task={task} metrics={metrics} shap={data.shap} />}
+                  {!run && <LoadState error={report.error} loading={busy} reload={report.reload} />}
+                  {!run && data && !data.metrics && <div className="notice">Отчёт не содержит метрик, поэтому значения не показаны.</div>}
+                  {(run || data) && !(run && task.id === 'retrieval' && !run.research.query_count) &&
+                    <TaskView key={task.id + (run?.run_id ?? '')} task={task} metrics={metrics}
+                      detailed={!!run} shap={run ? undefined : data?.shap} />}
                 </>
               )}
-              {active === 'market' && <MarketSection />}
+              {active === 'market' && !runId && run?.source !== 'synthetic' && <>
+                {run && <h2>Текущий каталог ClickHouse</h2>}
+                <MarketSection key={data ? 'ready' : 'loading'} />
+              </>}
               </Analysis>
             </div>
           </>

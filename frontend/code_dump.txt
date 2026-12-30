@@ -140,7 +140,7 @@ printf '%s\n' 'React frontend published successfully.'
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: README.md
-### SIZE: 17895 B   MODIFIED: 2026-12-18 23:05:22
+### SIZE: 15010 B   MODIFIED: 2026-12-30 16:10:00
 ════════════════════════════════════════════════════════════════════════
 
 # Steam Launch Radar — React-фронтенд
@@ -171,17 +171,11 @@ printf '%s\n' 'React frontend published successfully.'
 
 Раздел `#/ml` объединяет прежние рынок и архитектуру с оценкой моделей. Старые `#/market` и `#/pipeline` перенаправляются на соответствующие внутренние вкладки. На главной странице запросы аналитики не выполняются. Индивидуальные оценки и SHAP конкретного сценария остаются на странице прогноза.
 
-В таблицах сравнения отображаются измеренные значения из `/dashboard/metrics`. Сортировка выбирается по любой доступной метрике, отсутствующие значения идут последними. Подсветка лучших значений не означает статистическую значимость. Каталог включает существующие модели и предложенные эксперименты (линейные модели, Random Forest, дополнительные бустинги, NLP, retrieval и кластеризация). Никакие новые модели не обучаются и не используются для inference. Записи без результатов отображаются как «Нет отчёта», не участвуют в рейтинге и не создают искусственных графиков. Набор будущих экспериментов предложен для последующего обучения и не является обязательным планом.
+Вкладки открывают аналитические материалы сразу. Статусы и сравнение моделей берутся из выбранного расчёта `/api/v1/metrics` или `/api/v1/metrics/{run_id}`. Параметры, история расчёта, бэктест и таблицы ошибок доступны в контексте соответствующей задачи. При недоступном последнем снимке сохраняется базовый отчёт `/dashboard/metrics`. Если явно выбранный исторический расчёт отсутствует, вернитесь к последнему через кнопку восстановления.
 
-`Report.json` — скачиваемый исходный ответ `/dashboard/metrics` (включая `metrics` и признаки наличия SHAP). PNG интерактивных графиков выгружаются из ECharts. Глобальный SHAP по существующим моделям по-прежнему поступает как оригинальный PNG. Анимации вкладок, карточек и выбранных строк работают в обеих темах и отключаются при `prefers-reduced-motion`.
+`Report.json` выгружает выбранный снимок или базовый отчёт. Графики поддерживают выгрузку PNG и CSV. Показатели поиска без разметки ограничены охватом. Действующий индекс по годам берётся из `/dashboard/search-index`. Данные рынка ClickHouse доступны в `/dashboard/market`. Эти два источника скрыты при выборе исторического запуска.
 
-### Контракт будущих экспериментов (не требует новых endpoint)
-
-Текущие ключи `hit_baseline`, `hit_uncalibrated`, `hit_calibrated`, `rating_baseline`, `rating_model`, `genre_tfidf`, `genre_embeddings`, `splits`, `hit_distribution` сохраняются. Дополнительные модели можно публиковать в том же объекте `metrics` с ключами из реестра `src/pages/ml/tasks.ts` либо с префиксом `hit_`, `rating_`, `genre_`, `retrieval_`, `clustering_` и соответствующими числовыми метриками. Например, `hit_logreg`, `rating_ridge`, `retrieval_hybrid`. Сравнивать следует эксперименты на одинаковом test; для поиска — при одинаковом K.
-
-Дополнительные поля модели (необязательные): `splits` с числом объектов `train`, `calibration`, `validation`, `test` (не дублирующие выборки); `train_seconds`; `per_genre_f1` как словарь жанр → F1; `roc_curve` как пары [FPR, TPR]; `pr_curve` как пары [Recall, Precision]; `calibration_curve` как пары [предсказанная вероятность, фактическая доля]; `actual_vs_predicted` как пары [факт, прогноз]; `confusion_matrix` как 2×2 числа (факт по строкам, прогноз по столбцам, классы 0,1); `feature_importance` как словарь признак → число. Графики строятся только по действительно переданным числам. Текущий отчёт может не содержать эти поля.
-
-Spark: фактические объёмы и даты берутся из `/dashboard/overview`; рынок из `/dashboard/market`. Для будущей телеметрии предусмотрен необязательный объект `metrics.spark` с полями `version`, `master`, `cores`, `driver_memory`, `executor_memory`, `parallelism`, `shuffle_partitions`, `rows_before`, `rows_after`, `total_seconds`, `stage_seconds` (словарь этап → секунды). Пока backend не публикует эти сведения, фактические ресурсы и времена этапов не показываются. Версия PySpark в подписи — из конфигурации проекта, не замер конкретного запуска. Действующий сбор Steam не является опубликованным отчётом и не отображается как телеметрия Spark.
+В разделе «Данные по моделям» доступны замеры ресурсов и счётчики повторного использования векторов. Новые поля необязательны для старых отчётов. Порядок пересчёта и настройки описаны в корневом README.
 
 ## Обновление на работающем сервере
 
@@ -2052,7 +2046,7 @@ export default function Search(){
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\chartOptions.ts
-### SIZE: 5978 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 5986 B   MODIFIED: 2026-12-30 16:10:28
 ════════════════════════════════════════════════════════════════════════
 
 import type { EChartsOption } from 'echarts';
@@ -2077,7 +2071,7 @@ export function hitScoresOption(rows: ScoreRow[], prevalence: number | undefined
   const series: NonNullable<EChartsOption['series']> = [bar('pr', 'PR-AUC', t.s1), bar('roc', 'ROC-AUC', t.s2)];
   if (isNum(prevalence)) {
     (series as unknown[]).push({
-      name: `Доля хитов в train, ${fmtPct(prevalence, 1)}`, type: 'line', data: [], symbol: 'none',
+      name: `Доля хитов на тесте, ${fmtPct(prevalence, 1)}`, type: 'line', data: [], symbol: 'none',
       lineStyle: { type: 'dashed', width: 1.5, color: t.ink }, itemStyle: { color: t.ink },
       markLine: { silent: true, symbol: 'none', animation: false, label: { show: false }, lineStyle: { type: 'dashed', width: 1.5, color: t.ink }, data: [{ yAxis: prevalence }] },
     });
@@ -2097,7 +2091,7 @@ export function thresholdOption(rows: [string, number][], current: string, t: Ch
   return {
     grid: { left: 8, right: 12, top: 28, bottom: 6, containLabel: true },
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: (v: unknown) => fmtPct(isNum(v) ? v / 100 : Number(v) / 100, 2) },
-    xAxis: { type: 'category', name: 'Минимум отзывов за 90 дней', nameLocation: 'middle', nameGap: 32, nameTextStyle: axisName, data: rows.map(([k]) => (k === current ? `${k} (принято)` : k)), axisTick: { show: false } },
+    xAxis: { type: 'category', name: 'Минимум отзывов за период', nameLocation: 'middle', nameGap: 32, nameTextStyle: axisName, data: rows.map(([k]) => (k === current ? `${k} (принято)` : k)), axisTick: { show: false } },
     yAxis: { type: 'value', min: 0, axisLabel: { formatter: (v: number) => `${fmt(v, 0)}%` }, splitLine: { lineStyle: { color: t.line } } },
     series: [{
       name: 'Доля хитов', type: 'bar', barMaxWidth: 46,
@@ -2785,7 +2779,7 @@ export default function MetricCards({ task, metrics, models, selected, baseline 
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\metricsDictionary.ts
-### SIZE: 6137 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 6885 B   MODIFIED: 2026-12-30 16:01:32
 ════════════════════════════════════════════════════════════════════════
 
 import { fmt } from './format';
@@ -2805,6 +2799,11 @@ const m = (name: string, hint: string, o: Partial<Pick<MetricInfo, 'lower' | 'di
   ({ name, hint, lower: false, digits: 4, ...o });
 
 export const METRICS: Record<string, MetricInfo> = {
+  smape: m('sMAPE, %', 'Симметричная процентная ошибка рейтинга', { lower: true }),
+  wape: m('WAPE, %', 'Сумма абсолютных ошибок относительно суммы фактических рейтингов', { lower: true }),
+  ece: m('ECE', 'Среднее отклонение вероятностей от частот по группам', { lower: true, unit01: true }),
+  log_loss: m('Log Loss', 'Логарифмическая потеря для вероятностей хита', { lower: true }),
+  map_at_k: m('MAP@K', 'Средняя точность по позициям с релевантными играми в первых K результатах', { unit01: true }),
   pr_auc: m('PR-AUC', 'Насколько высоко модель ставит настоящие хиты среди остальных игр. При редких хитах это главная метрика ранжирования. Случайное угадывание даёт значение, равное доле хитов в выборке; идеал — 1.', { unit01: true }),
   roc_auc: m('ROC-AUC', 'Вероятность того, что случайный хит получит оценку выше, чем случайная игра без хита. 0,5 — случайное угадывание, 1 — идеал. При редких хитах выглядит оптимистичнее, чем есть.', { unit01: true }),
   f1: m('F1', 'Баланс точности и полноты при сохранённом пороге. 0 означает, что модель не нашла ни одного хита.', { unit01: true }),
@@ -2844,7 +2843,7 @@ export const AUXILIARY_KEYS = ['train_seconds'];
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\mlNavigation.css
-### SIZE: 506 B   MODIFIED: 2026-12-29 16:16:42
+### SIZE: 566 B   MODIFIED: 2026-12-30 16:07:51
 ════════════════════════════════════════════════════════════════════════
 
 /* Two report sections, with a separate scrollable analytics task strip. */
@@ -2870,10 +2869,12 @@ export const AUXILIARY_KEYS = ['train_seconds'];
 
 :root[data-theme=dark] .ml-analytics-tabs { background: var(--bg) }
 
+.ml-analytics-tabs > .ml-tab { scroll-snap-align: center }
+
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\MlPage.tsx
-### SIZE: 5271 B   MODIFIED: 2026-12-29 17:01:16
+### SIZE: 6422 B   MODIFIED: 2026-12-30 16:10:28
 ════════════════════════════════════════════════════════════════════════
 
 import { useEffect, useMemo, useRef } from 'react';
@@ -2881,7 +2882,7 @@ import './mlNavigation.css';
 import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../../components/ui';
 import { LoadState, useLoad } from '../Analytics';
-import Analysis from './analysis/Analysis';
+import Analysis, { useSnapshot } from './analysis/Analysis';
 import DataSection from './DataSection';
 import MarketSection from './MarketSection';
 import TaskTabs from './TaskTabs';
@@ -2918,6 +2919,10 @@ function reportVersion(r: Report | undefined): string | undefined {
 export default function MlPage() {
   const report = useLoad<Report>('/dashboard/metrics');
   const [params, setParams] = useSearchParams();
+  const runId = params.get('run') ?? '';
+  const snapshot = useSnapshot(runId);
+  const run = snapshot.data;
+  const refresh = () => { report.reload(); snapshot.reload(); };
   const requested = params.get('tab');
   const active: TabId = isTabId(requested) ? requested : 'hit';
   const section = active === 'data' ? 'data' : 'market';
@@ -2928,24 +2933,33 @@ export default function MlPage() {
   const navigate = (id: TabId) => {
     const next = new URLSearchParams(params);
     next.set('tab',id);
+    next.delete('view');
+    next.delete('segment');
     setParams(next);
   };
   const data = report.data;
-  const metrics = useMemo(() => data?.metrics ?? {}, [data]);
+  const metrics = useMemo(() => run ? {
+    ...run.models, splits: run.splits,
+    hit_distribution: { ...run.models.hit_distribution, hit_min_reviews: run.config.hit_min_reviews },
+  }
+    : runId ? {} : data?.metrics ?? {}, [data, run, runId]);
   const busy = !data && !report.error;
 
   const statuses = useMemo(() => {
     const out: Partial<Record<TabId, TaskStatus>> = {};
-    if (data) for (const t of TASKS) out[t.id] = taskStatus(t, metrics);
+    if (run || (!runId && data)) for (const t of TASKS) out[t.id] = taskStatus(t, metrics);
+    if (run?.research.probe_count && !run.research.query_count) out.retrieval = 'research';
     return out;
-  }, [data, metrics]);
+  }, [data, metrics, run, runId]);
 
-  const date = reportDate(data), version = reportVersion(data);
+  const selectedReport = active === 'data' ? data : run ?? (!runId && snapshot.error ? data : undefined);
+  const date = reportDate(active === 'data' || !run ? selectedReport : { created_at: run.finished_at });
+  const version = run && active !== 'data' ? undefined : reportVersion(selectedReport);
   const task = taskById(active);
 
   const download = () => {
-    if (!data?.metrics) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    if (!selectedReport) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(selectedReport, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url; a.download = 'Report.json'; a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -2956,12 +2970,12 @@ export default function MlPage() {
       <header className="page-head ml-head">
         <div>
           <h1>Качество моделей</h1>
-          <p>Как точно модели работают на отложенной выборке, какая из них лучшая и где её пределы.</p>
+          <p>Результаты на отложенных играх, сравнение моделей и динамика рынка Steam.</p>
           {(date || version) && <p className="ml-meta">Отчёт{date ? ` от ${date}` : ''}{version ? `, версия ${version}` : ''}</p>}
         </div>
         <div className="page-actions">
-          <button type="button" className={'ghost' + (busy ? ' is-busy' : '')} onClick={report.reload}><Icon name="refresh" size={16} className="spin-on-busy" />Обновить отчёт</button>
-          <button type="button" disabled={!data?.metrics} onClick={download}><Icon name="download" size={16} />Report.json</button>
+          <button type="button" className={'ghost' + (busy ? ' is-busy' : '')} onClick={refresh}><Icon name="refresh" size={16} className="spin-on-busy" />Обновить отчёт</button>
+          <button type="button" disabled={!selectedReport} onClick={download}><Icon name="download" size={16} />Report.json</button>
         </div>
       </header>
 
@@ -2974,15 +2988,20 @@ export default function MlPage() {
           <>
             <TaskTabs scope="analytics" active={active} statuses={statuses} onChange={navigate} />
             <div role="tabpanel" id="ml-analytics-panel" aria-labelledby={`ml-analytics-tab-${active}`} tabIndex={-1} className="ml-panel-wrap">
-              <Analysis task={active} refresh={data}>
+              <Analysis task={active} snapshot={snapshot}>
               {task && (
                 <>
-                  <LoadState error={report.error} loading={busy} reload={report.reload} />
-                  {data && !data.metrics && <div className="notice">Отчёт не содержит метрик, поэтому значения не показаны.</div>}
-                  {data && <TaskView key={task.id} task={task} metrics={metrics} shap={data.shap} />}
+                  {!run && <LoadState error={report.error} loading={busy} reload={report.reload} />}
+                  {!run && data && !data.metrics && <div className="notice">Отчёт не содержит метрик, поэтому значения не показаны.</div>}
+                  {(run || data) && !(run && task.id === 'retrieval' && !run.research.query_count) &&
+                    <TaskView key={task.id + (run?.run_id ?? '')} task={task} metrics={metrics}
+                      detailed={!!run} shap={run ? undefined : data?.shap} />}
                 </>
               )}
-              {active === 'market' && <MarketSection />}
+              {active === 'market' && !runId && run?.source !== 'synthetic' && <>
+                {run && <h2>Текущий каталог ClickHouse</h2>}
+                <MarketSection key={data ? 'ready' : 'loading'} />
+              </>}
               </Analysis>
             </div>
           </>
@@ -3278,7 +3297,7 @@ export function downloadStageWorkbook(rows: Cell[][]) {
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\SparkPanel.tsx
-### SIZE: 13607 B   MODIFIED: 2026-12-29 15:10:05
+### SIZE: 14583 B   MODIFIED: 2026-12-30 15:55:34
 ════════════════════════════════════════════════════════════════════════
 
 import { useMemo, useState } from 'react';
@@ -3350,6 +3369,12 @@ export default function SparkPanel({spark}:{spark:Rec}){
         <Metric label="Сумма этапов" value={duration(stages.length?total:spark.total_seconds)}/>
         <Metric label="Доля отбора" value={percent(selectionShare)} title={scope}/>
         <Metric label="Режим ML" value={txt(spark.ml_mode)}/>
+        <Metric label="CPU · среднее по квоте" value={percent(spark.cpu_avg_pct)} title="С учётом длительности этапов и квоты каждого контейнера"/>
+        <Metric label="CPU · среднее в ядрах" value={isNum(spark.cpu_avg_cores)?fmt(spark.cpu_avg_cores,2):'—'}/>
+        <Metric label="Доля CPU сервера" value={percent(spark.cpu_host_pct)} title={`Учитываются только этапы с замерами, без нагрузки других сервисов. Ядер на сервере по настройке RADAR_HOST_CPUS — ${numberText(spark.host_cpus)}.`}/>
+        <Metric label="CPU · время с замерами" value={duration(spark.cpu_measured_seconds)}/>
+        <Metric label="Векторы · рассчитано" value={fmtInt(spark.vectors_encoded)}/>
+        <Metric label="Векторы · из кеша" value={fmtInt(spark.vectors_reused)}/>
         <Metric label="CPU · пик" value={percent(spark.cpu_peak_pct)}/>
         <Metric label="RAM · пик" value={gib(spark.ram_peak_gib)}/>
         <Metric label="RAM · лимит" value={gib(spark.ram_limit_gib)}/>
@@ -3407,7 +3432,7 @@ export default function SparkPanel({spark}:{spark:Rec}){
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\SplitBar.tsx
-### SIZE: 2985 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 2797 B   MODIFIED: 2026-12-30 16:07:51
 ════════════════════════════════════════════════════════════════════════
 
 import type { CSSProperties } from 'react';
@@ -3440,7 +3465,7 @@ export default function SplitBar({ split, shared }: { split: Rec; shared: boolea
     <section className="ml-panel" aria-labelledby="ml-split-title">
       <div className="ml-block-head">
         <h2 id="ml-split-title">Разбиение выборки</h2>
-        <p>{shared ? 'Общее для прогнозных моделей успешности и рейтинга.' : 'Разбиение, указанное в отчёте выбранной модели.'} Всего {fmtInt(total)} игр.</p>
+        <p>{shared ? 'Состав выборок из общего отчёта.' : 'Разбиение, указанное в отчёте выбранной модели.'} Всего {fmtInt(total)} игр.</p>
       </div>
       <div className="ml-split-track" role="img" aria-label={`Разбиение выборки. ${summary}`}>
         {parts.map(p => <span key={p.k} style={{ width: `${(p.n / total) * 100}%`, background: p.color }} />)}
@@ -3454,7 +3479,7 @@ export default function SplitBar({ split, shared }: { split: Rec; shared: boolea
           </div>
         ))}
       </dl>
-      <p className="ml-note">Игры упорядочены по дате релиза: модель учится на ранних, калибруется и проверяется на более поздних. Так будущее не попадает в обучение, а оценка на test честнее случайного разбиения.</p>
+      <p className="ml-note">Для обучения используются более ранние релизы. Итоговое качество измерено на более поздних играх.</p>
     </section>
   );
 }
@@ -3487,7 +3512,7 @@ export default function SummaryCards({ items, label }: { items: Summary[]; label
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\TaskCharts.tsx
-### SIZE: 10146 B   MODIFIED: 2026-12-29 17:01:16
+### SIZE: 10238 B   MODIFIED: 2026-12-30 16:10:28
 ════════════════════════════════════════════════════════════════════════
 
 import { useMemo, useState } from 'react';
@@ -3520,18 +3545,19 @@ function ChartPanel({ id, title, note, children }: { id: string; title: string; 
 function HitCharts({ task, metrics, models }: Props) {
   const t = useChartTokens();
   const dist = asRec(metrics.hit_distribution);
-  const prevalence = isNum(dist.train_prevalence) ? dist.train_prevalence : undefined;
+  const prevalence = metricValue(metrics, 'hit_baseline', 'pr_auc');
   const rows = useMemo<ScoreRow[]>(() => models
     .filter(r => hasReport(metrics, task, r.id) && (metricValue(metrics, r.id, 'pr_auc') !== undefined || metricValue(metrics, r.id, 'roc_auc') !== undefined))
     .map(r => ({ name: r.name, baseline: !!r.baseline, pr: metricValue(metrics, r.id, 'pr_auc'), roc: metricValue(metrics, r.id, 'roc_auc') })), [metrics, models, task]);
   const thresholds = useMemo(() => Object.entries(asRec(dist.threshold_sensitivity)).filter((e): e is [string, number] => isNum(e[1])).sort((a, b) => Number(a[0]) - Number(b[0])), [dist]);
   const scoreOption = useMemo(() => hitScoresOption(rows, prevalence, t), [rows, prevalence, t]);
-  const thresholdOpt = useMemo(() => thresholdOption(thresholds, '500', t), [thresholds, t]);
+  const current = isNum(dist.hit_min_reviews) ? String(dist.hit_min_reviews) : '';
+  const thresholdOpt = useMemo(() => thresholdOption(thresholds, current, t), [thresholds, current, t]);
 
   return (
     <div className={thresholds.length ? 'ml-grid-2' : ''}>
       {rows.length > 0 && (
-        <ChartPanel id="ml-chart-scores" title="PR-AUC и ROC-AUC против baseline" note={<>Пунктир — доля хитов{prevalence !== undefined ? ` (${fmtPct(prevalence, 1)})` : ''}: PR-AUC случайного угадывания. ROC-AUC случайной модели равен 0,5.</>}>
+        <ChartPanel id="ml-chart-scores" title="PR-AUC и ROC-AUC против baseline" note={<>Пунктир — доля хитов на тесте{prevalence !== undefined ? ` (${fmtPct(prevalence, 1)})` : ''}: PR-AUC случайного угадывания. ROC-AUC случайной модели равен 0,5.</>}>
           <Chart exportable label="PR-AUC и ROC-AUC по моделям" height={320} option={scoreOption} />
           <p className="sr-only">{rows.map(r => `${r.name}: PR-AUC ${fmt(r.pr, 4)}, ROC-AUC ${fmt(r.roc, 4)}`).join('; ')}.</p>
         </ChartPanel>
@@ -3654,7 +3680,7 @@ export default function TaskCharts(props: Props) {
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\tasks.ts
-### SIZE: 14268 B   MODIFIED: 2026-12-29 16:16:43
+### SIZE: 14642 B   MODIFIED: 2026-12-30 16:01:32
 ════════════════════════════════════════════════════════════════════════
 
 import type { ModelDef, TabId, TaskDef, TaskId } from './types';
@@ -3670,9 +3696,9 @@ export const TASKS: TaskDef[] = [
     icon: 'target',
     primary: 'pr_auc',
     tiebreak: ['brier', 'roc_auc'],
-    keys: ['pr_auc', 'roc_auc', 'f1', 'brier', 'precision', 'recall', 'specificity', 'mcc', 'accuracy', 'train_seconds'],
+    keys: ['pr_auc', 'roc_auc', 'f1', 'brier', 'precision', 'recall', 'specificity', 'mcc', 'accuracy', 'ece', 'log_loss', 'train_seconds'],
     gain: 'ratio',
-    purpose: 'Оценивает, станет ли игра хитом: от 500 отзывов и не менее 80% положительных за первые 90 дней после релиза.',
+    purpose: 'Оценивает вероятность достижения заданных порогов по числу отзывов и доле положительных оценок после релиза.',
     method: 'Хиты редки, поэтому главная метрика — PR-AUC: она показывает, сколько настоящих хитов модель ставит выше остальных. Все модели сравниваются на одном хронологическом test.',
     upcoming: ['pr_auc', 'roc_auc', 'f1', 'brier'],
     models: [
@@ -3700,13 +3726,13 @@ export const TASKS: TaskDef[] = [
     icon: 'line',
     primary: 'mae',
     tiebreak: ['rmse', 'r2'],
-    keys: ['mae', 'rmse', 'r2', 'train_seconds'],
+    keys: ['mae', 'rmse', 'r2', 'smape', 'wape', 'train_seconds'],
     gain: 'relative',
     purpose: 'Предсказывает осторожную оценку рейтинга игры по шкале от 0 до 1 (нижняя граница интервала Вилсона).',
     method: 'Цель — нижняя граница интервала Вилсона, а не доля положительных отзывов. Ошибки MAE и RMSE меньше — лучше, R² больше — лучше.',
     upcoming: ['mae', 'rmse', 'r2'],
     models: [
-      model('rating_baseline', 'Baseline', 'Baseline', 'Средний рейтинг без учёта признаков игры', true),
+      model('rating_baseline', 'Baseline', 'Baseline', 'Среднее по жанрам из обучающей выборки', true),
       model('rating_ridge', 'Ridge', 'Линейные', 'Регуляризованная линейная регрессия'),
       model('rating_random_forest', 'Random Forest', 'Деревья', 'Ансамбль деревьев'),
       model('rating_model', 'CatBoost', 'Бустинг', 'Градиентный бустинг для рейтинга'),
@@ -3716,7 +3742,7 @@ export const TASKS: TaskDef[] = [
     reading: [
       { term: 'Что такое рейтинг Вилсона', text: 'Это нижняя граница доверительного интервала доли положительных отзывов. У игр с малым числом отзывов она ниже, чем простая доля, поэтому оценка осторожна.' },
       { term: 'Как читать MAE, RMSE и R²', text: 'MAE — типичная ошибка в долях рейтинга. RMSE сильнее наказывает крупные промахи. R² показывает, какую часть разброса рейтингов объясняет модель; значение около нуля означает «не лучше среднего».' },
-      { term: 'Что такое baseline', text: 'Baseline предсказывает рейтинг без учёта признаков игры. Если модель не заметно лучше него, признаки почти ничего не добавляют.' },
+      { term: 'Что такое baseline', text: 'Baseline усредняет исторический рейтинг жанров игры. Если модель не заметно лучше него, признаки почти ничего не добавляют.' },
       { term: 'SHAP не означает причинность', text: 'Признаки с большим вкладом в оценку — это то, на что опирается модель, а не рычаги, которыми можно управлять.' },
       { term: 'Оценка не гарантирует результат', text: 'Прогноз рейтинга — исторический ориентир. Он не предсказывает продажи и не заменяет реакцию игроков.' },
     ],
@@ -3736,8 +3762,8 @@ export const TASKS: TaskDef[] = [
     models: [
       model('genre_tfidf', 'TF-IDF · OvR', 'Линейные', 'Текстовый baseline: частоты слов и по одному классификатору на жанр', true),
       model('genre_embeddings', 'Sentence Transformers', 'Эмбеддинги', 'Классификация по смысловому вектору описания'),
-      model('genre_svm', 'TF-IDF · Linear SVM', 'Линейные', 'Планируемый эксперимент'),
-      model('genre_catboost', 'CatBoost · embeddings', 'Бустинг', 'Планируемый эксперимент'),
+      model('genre_svm', 'TF-IDF · Linear SVM', 'Линейные', 'Линейная машина опорных векторов для каждого жанра'),
+      model('genre_lsa', 'LSA · Logistic Regression', 'Линейные', 'Классификация по скрытым темам текста'),
       model('genre_finetuned', 'Fine-tuned Transformer', 'Эмбеддинги', 'Планируемый эксперимент'),
     ],
     reading: [
@@ -3754,15 +3780,16 @@ export const TASKS: TaskDef[] = [
     icon: 'search',
     primary: 'ndcg_at_k',
     tiebreak: ['recall_at_k'],
-    keys: ['ndcg_at_k', 'precision_at_k', 'recall_at_k', 'mrr'],
+    keys: ['ndcg_at_k', 'precision_at_k', 'recall_at_k', 'map_at_k', 'mrr'],
     gain: 'relative',
     purpose: 'Подбирает похожие игры по смыслу запроса и описания.',
     method: 'Качество поиска измеряют на размеченной выборке запросов и релевантных игр при одинаковом K. Работающий индекс сам по себе не означает, что качество поиска измерено.',
     upcoming: ['ndcg_at_k', 'recall_at_k', 'precision_at_k', 'mrr'],
     models: [
       model('retrieval_tfidf', 'TF-IDF · cosine', 'Baseline', 'Лексическое сходство по словам', true),
-      model('retrieval_embeddings', 'Sentence Transformers', 'Эмбеддинги', 'Текущий подход к поиску; оценка ожидается'),
-      model('retrieval_hybrid', 'Hybrid retrieval', 'Гибридные', 'Планируемое сочетание методов'),
+      model('retrieval_embeddings', 'Sentence Transformers', 'Эмбеддинги', 'Поиск по плотным векторам описаний'),
+      model('retrieval_lsa', 'LSA · cosine', 'Линейные', 'Сходство по скрытым темам описания'),
+      model('retrieval_hybrid', 'Гибридный поиск', 'Гибридные', 'Среднее косинусных сходств TF-IDF и плотных векторов'),
       model('retrieval_reranker', 'Cross-encoder', 'Эмбеддинги', 'Планируемое переранжирование'),
     ],
     reading: [
@@ -3784,8 +3811,8 @@ export const TASKS: TaskDef[] = [
     method: 'Метрики кластеризации сравнимы только на одних и тех же играх и признаках, а долю шума нужно учитывать отдельно. Это исследование, а не часть прогноза.',
     upcoming: ['silhouette', 'davies_bouldin', 'calinski_harabasz'],
     models: [
-      model('clustering_kmeans', 'K-Means', 'Кластеры', 'Планируемый эксперимент'),
-      model('clustering_gmm', 'Gaussian Mixture', 'Кластеры', 'Планируемый эксперимент'),
+      model('clustering_kmeans', 'K-Means', 'Кластеры', 'Группы по близости к центрам', true),
+      model('clustering_gmm', 'Gaussian Mixture', 'Кластеры', 'Смесь гауссовых распределений с диагональной ковариацией'),
       model('clustering_hdbscan', 'HDBSCAN', 'Кластеры', 'Планируемый эксперимент'),
     ],
     reading: [],
@@ -3810,7 +3837,7 @@ export const taskById = (id: string): TaskDef | undefined => TASKS.find(t => t.i
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\TaskTabs.tsx
-### SIZE: 2465 B   MODIFIED: 2026-12-29 16:16:43
+### SIZE: 2497 B   MODIFIED: 2026-12-30 16:07:51
 ════════════════════════════════════════════════════════════════════════
 
 import { useEffect } from 'react';
@@ -3829,8 +3856,8 @@ export default function TaskTabs({ active, onChange, statuses = {}, scope }: { a
   const { ref, box } = useIndicator<HTMLDivElement>(active, '[aria-selected=true]');
 
   useEffect(() => {
-    ref.current?.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
-  }, [active, ref]);
+    ref.current?.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({ inline: sections ? 'nearest' : 'center', block: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' });
+  }, [active, ref, sections]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = tabs.findIndex(t => t.id === active);
@@ -3862,7 +3889,7 @@ export default function TaskTabs({ active, onChange, statuses = {}, scope }: { a
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\TaskView.tsx
-### SIZE: 2004 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 2104 B   MODIFIED: 2026-12-30 16:01:32
 ════════════════════════════════════════════════════════════════════════
 
 import { useMemo, useState } from 'react';
@@ -3879,7 +3906,7 @@ import { asRec, discoverModels, splitFor, taskStatus } from './logic';
 import { buildVerdict } from './verdict';
 import type { Metrics, TaskDef } from './types';
 
-export default function TaskView({ task, metrics, shap }: { task: TaskDef; metrics: Metrics; shap?: Record<string, boolean> }) {
+export default function TaskView({ task, metrics, shap, detailed }: { detailed?: boolean; task: TaskDef; metrics: Metrics; shap?: Record<string, boolean> }) {
   const models = useMemo(() => discoverModels(task, metrics), [task, metrics]);
   const verdict = useMemo(() => buildVerdict(task, metrics, models), [task, metrics, models]);
   const [picked, setPicked] = useState('');
@@ -3896,7 +3923,8 @@ export default function TaskView({ task, metrics, shap }: { task: TaskDef; metri
       <VerdictCard task={task} verdict={verdict} />
       <MetricCards task={task} metrics={metrics} models={models} selected={selected} baseline={verdict.baseline} />
       <ModelTable task={task} metrics={metrics} models={models} selectedId={selected.id} onSelect={setPicked} />
-      <TaskCharts task={task} metrics={metrics} models={models} />
+      {(!detailed || task.id === 'hit' || task.id === 'rating') &&
+        <TaskCharts task={task} metrics={metrics} models={models} />}
       <Diagnostics entry={asRec(metrics[selected.id])} taskId={task.id} />
       {showShap && <ShapPanel task={task.id === 'hit' ? 'hit' : 'rating'} />}
       <ReadingGuide task={task} />
@@ -3971,7 +3999,7 @@ export type Verdict = {
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\verdict.ts
-### SIZE: 8472 B   MODIFIED: 2026-12-18 23:05:21
+### SIZE: 8183 B   MODIFIED: 2026-12-30 16:10:28
 ════════════════════════════════════════════════════════════════════════
 
 import { fmt, fmtPct, fmtSigned, isNum, timesPhrase } from './format';
@@ -4025,9 +4053,9 @@ function trustItems(task: TaskDef, m: Metrics, best: ModelDef, baseline: ModelDe
         : { tone: 'warn', text: `Вероятности не точнее baseline: Brier ${fmt(br, 4)} против ${fmt(bb, 4)}.` });
     }
     const f1 = v('f1');
-    if (f1 !== undefined) out.push({ tone: 'warn', text: `F1 при выбранном пороге — ${fmt(f1, 3)}${b('f1') !== undefined ? ` (у baseline ${fmt(b('f1'), 3)})` : ''}: жёсткое решение «хит или нет» остаётся неточным, опирайтесь на вероятность и место в списке.` });
-    const prev = asRec(asRec(m.hit_distribution)).train_prevalence;
-    if (isNum(prev)) out.push({ tone: 'info', text: `Хиты редки (${fmtPct(prev, 1)} в обучающей выборке), поэтому среди высоких оценок всегда много ложных срабатываний.` });
+    if (f1 !== undefined) out.push({ tone: 'info', text: `F1 при выбранном пороге — ${fmt(f1, 3)}${b('f1') !== undefined ? ` (у baseline ${fmt(b('f1'), 3)})` : ''}.` });
+    const prev = asRec(m.hit_distribution).train_prevalence;
+    if (isNum(prev)) out.push({ tone: 'info', text: `Хиты составляют ${fmtPct(prev, 1)} обучающей выборки.` });
   } else if (task.id === 'rating') {
     const r2 = v('r2');
     if (r2 !== undefined) out.push(r2 > 0
@@ -4092,7 +4120,6 @@ export function buildVerdict(task: TaskDef, m: Metrics, models: ModelDef[]): Ver
   }
   return { best, bestValue, baseline, baselineValue, challenger, challengerValue, gain, headline, support, tieNote: tieNote(task, m, ranked), trust };
 }
-
 
 
 ════════════════════════════════════════════════════════════════════════
@@ -4180,46 +4207,14 @@ export default function VerdictCard({ task, verdict }: { task: TaskDef; verdict:
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\analysis\analysis.css
-### SIZE: 2371 B   MODIFIED: 2026-12-29 17:01:13
+### SIZE: 1874 B   MODIFIED: 2026-12-30 16:00:41
 ════════════════════════════════════════════════════════════════════════
 
 .lab-scope,
 .lab-single,
 .lab-plot,
-.lab-nav,
 .lab-scope .ml-grid-2 > * {
   min-width: 0;
-}
-.lab-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  border-bottom: 1px solid var(--line);
-  margin-top: -6px;
-}
-.lab-nav button.ghost {
-  position: relative;
-  padding: 9px 5px 12px;
-  min-height: 40px;
-  color: var(--muted);
-  font-size: 13px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  box-shadow: none;
-  transform: none;
-}
-.lab-nav button:hover,
-.lab-nav button[aria-current] {
-  color: var(--ink);
-}
-.lab-nav button[aria-current]::before {
-  content: '';
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 2px;
-  background: var(--accent);
-  border-radius: 4px;
 }
 .lab-context,
 .lab-tools,
@@ -4288,18 +4283,6 @@ export default function VerdictCard({ task, verdict }: { task: TaskDef; verdict:
   max-width: 100%;
 }
 @media (max-width: 700px) {
-  .lab-nav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: thin;
-  }
-  .lab-nav button {
-    flex: 0 0 auto;
-    white-space: nowrap;
-  }
-  .lab-nav button[aria-current]::before {
-    bottom: 0;
-  }
   .lab-context label,
   .lab-context select {
     width: 100%;
@@ -4318,85 +4301,54 @@ export default function VerdictCard({ task, verdict }: { task: TaskDef; verdict:
   }
 }
 
+.lab-scope .ml-details[open] > .lab-data { margin-top: 16px }
+.lab-scope .ml-details > summary { cursor: pointer }
+.lab-scope .lab-context p { margin: 0 }
+.lab-scope .ml-grid-2 { align-items: start }
+.lab-scope .ml-grid-2:has(> :only-child) { grid-template-columns: minmax(0, 1fr) }
+.lab-scope .lab-tools label { max-width: 100% }
+
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\analysis\Analysis.tsx
-### SIZE: 16665 B   MODIFIED: 2026-12-29 17:01:13
+### SIZE: 17528 B   MODIFIED: 2026-12-30 16:10:28
 ════════════════════════════════════════════════════════════════════════
 
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { LoadState } from '../../Analytics';
-import { fmt, fmtInt } from '../format';
-import { metricName, metricInfo } from '../metricsDictionary';
-import { TASKS } from '../tasks';
-import type { TabId } from '../types';
+import { LoadState, genreLabel, useLoad } from '../../Analytics';
+import { fmt, fmtInt, fmtPct, isNum } from '../format';
+import { metricName } from '../metricsDictionary';
+import type { Metrics, TabId } from '../types';
 import SummaryCards from '../SummaryCards';
 import { ChartPanel, type Spec } from './Plot';
-import DataTable, { type Row } from './DataTable';
+import DataTable from './DataTable';
 import { names } from './labels';
 import './analysis.css';
 
 type Task = Exclude<TabId, 'data'>;
-type Section = 'overview' | 'models' | 'folds' | 'features' | 'quality' | 'cost' | 'forecast' | 'runs';
-const sections: Record<Section, string> = {
-  overview: 'Обзор',
-  models: 'Модели и метрики',
-  folds: 'Бэктест',
-  features: 'Признаки и дрейф',
-  quality: 'Качество данных',
-  cost: 'Стоимость ошибок',
-  forecast: 'Прогноз и факт',
-  runs: 'Запуски',
-};
-const available: Record<Task, Section[]> = {
-  hit: ['overview', 'models', 'folds', 'features', 'quality', 'cost', 'forecast', 'runs'],
-  rating: ['overview', 'models', 'folds', 'features', 'quality', 'forecast', 'runs'],
-  genre: ['overview', 'models', 'folds', 'quality', 'runs'],
-  retrieval: ['overview', 'models', 'runs'],
-  clustering: ['overview', 'models', 'runs'],
-  market: ['overview', 'models', 'quality', 'runs'],
-};
-const fields: Record<string, string> = {
-  cost: 'Затраты',
-  savings: 'Экономия',
-  threshold: 'Порог',
-  log_loss: 'LogLoss',
-  ece: 'ECE',
-  f2: 'F2',
-  smape: 'sMAPE, %',
-  mape: 'MAPE, %',
-  wape: 'WAPE, %',
-  bias: 'Смещение',
-  map_at_k: 'MAP@K',
-  micro_precision: 'Precision · micro',
-  micro_recall: 'Recall · micro',
-  micro_f2: 'F2 · micro',
-  mape_excluded: 'Без MAPE',
-  shap_n: 'N SHAP',
-  validation_cost: 'Затраты на валидации',
-};
-const nameOf = (key: string) => fields[key] ?? metricName(key);
 type RunInfo = {
   source: 'synthetic' | 'project';
   run_id: string;
   dataset_version: string;
-  started_at: string;
   finished_at: string;
 };
+type Profile = { segment: number; games: number; genres: string[]; examples: string[] };
 type Run = RunInfo & {
   charts: Spec[];
-  models: Record<string, Record<string, unknown>>;
+  models: Metrics;
   config: Record<string, unknown> & { costs: [number, number] | null };
   events: { stage: string; at: string; elapsed_seconds: number }[];
   splits: Record<string, number>;
   dq: Record<string, number>;
   drift: { feature: string; psi: number; train_missing: number; test_missing: number }[];
-  research: { k: number; query_count: number; candidates: number };
-  forecast: Record<
-    string,
-    { app_id: number; name: string; month: string; forecast: number; actual: number; error: number }[]
-  >;
+  research: {
+    k: number; query_count: number; candidates: number; probe_count?: number;
+    unknown_genre_assignments?: number; genre_test?: number; genre_support?: Record<string, number>;
+    cluster_profiles?: Record<string, Profile[]>;
+  };
+  market: { year: number; releases: number; hits: number; rating: number | null }[];
+  forecast: Record<string, { app_id: number; name: string; month: string; forecast: number; actual: number; error: number }[]>;
   backtest: {
     summary: Record<string, Record<string, { mean: number; std: number | null; n: number }>>;
     folds: { test_start: string; error?: string; test: number; train: number; validation: number }[];
@@ -4404,370 +4356,272 @@ type Run = RunInfo & {
 };
 const time = (s: string) => new Date(s).toLocaleString('ru-RU');
 const eventNames: Record<string, string> = {
-  cohorts_validated: 'Проверка выборок',
-  holdout_scored: 'Оценка на test',
-  backtest_scored: 'Бэктест',
-  snapshot_ready: 'Подготовка отчёта',
+  cohorts_validated: 'Проверка выборок', holdout_scored: 'Оценка на тесте',
+  backtest_scored: 'Бэктест', snapshot_ready: 'Подготовка отчёта',
 };
 
-function useSnapshot(id: string, refresh: unknown, enabled: boolean) {
-  const [state, set] = useState<{ data?: Run; error?: string; history?: RunInfo[] }>({});
+type Snapshot = { id: string; version: number; data?: Run; error?: string; history?: RunInfo[] };
+export function useSnapshot(id: string) {
+  const [state, set] = useState<Snapshot>();
   const [version, bump] = useState(0);
   useEffect(() => {
-    if (!enabled) {
-      set({});
-      return;
-    }
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 15000);
     let live = true;
-    set({});
     async function fetchJSON(url: string) {
       const r = await fetch(url, { signal: controller.signal });
       const json = await r.json();
       if (!r.ok) throw new Error(json.detail || 'Нет снимка аналитики');
       return json;
     }
-    Promise.all([
-      fetchJSON('/api/v1/metrics' + (id ? '/' + encodeURIComponent(id) : '')),
-      fetchJSON('/api/v1/runs?limit=50'),
-    ])
-      .then(([data, history]) => {
-        if (data.schema_version !== 1 || !Array.isArray(data.charts) || !data.models)
-          throw new Error('Неизвестная версия отчёта');
-        if (live) set({ data, history: history.items });
+    // A slow or unavailable run list must not block a valid snapshot.
+    set({ id, version });
+    fetchJSON('/api/v1/metrics' + (id ? '/' + encodeURIComponent(id) : ''))
+      .then(data => {
+        if (data.schema_version !== 1 || !Array.isArray(data.charts) || !data.models ||
+            (id && data.run_id !== id)) throw new Error('Неизвестная версия отчёта');
+        if (live) set(prev => ({ ...prev, id, version, data }));
       })
-      .catch((e) => {
-        if (live) set({ error: controller.signal.aborted ? 'Сервер не ответил за 15 секунд' : e.message });
+      .catch(e => {
+        if (live) set(prev => ({ ...prev, id, version, error: controller.signal.aborted ? 'Сервер не ответил за 15 секунд' : e.message }));
+      });
+    fetchJSON('/api/v1/runs?limit=50')
+      .then(result => {
+        if (live) set(prev => ({ ...prev, id, version, history: result.items }));
       })
-      .finally(() => window.clearTimeout(timer));
+      .catch(() => undefined);
     return () => {
       live = false;
-      controller.abort();
       window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [id, refresh, version, enabled]);
-  return { ...state, reload: () => bump((v) => v + 1) };
+  }, [id, version]);
+  const current = state?.id === id && state.version === version ? state : undefined;
+  return { ...current, id, reload: () => bump(v => v + 1) };
 }
 
-function ModelReport({ run, task }: { run: Run; task: Task }) {
-  const def = TASKS.find((t) => t.id === task);
-  if (!def) return null;
-  const keys = Object.keys(run.models).filter(
-    (k) => k.startsWith(task + '_') && typeof run.models[k][def.primary] === 'number',
-  );
-  const metrics = [def.primary, ...def.tiebreak];
-  keys.sort((a, b) => {
-    for (const k of metrics) {
-      const x = run.models[a][k],
-        y = run.models[b][k];
-      if (typeof x === 'number' && typeof y === 'number' && Math.abs(x - y) > 1e-12)
-        return (x - y) * (metricInfo(k).lower ? 1 : -1);
+function Plots({ specs }: { specs: Spec[] }) {
+  const charts = specs.filter(s => s.series.some(l => l.points.length));
+  if (!charts.length) return null;
+  return <div className={charts.length === 1 ? 'lab-single' : 'ml-grid-2'}>
+    {charts.map(s => <ChartPanel key={s.id} spec={s} />)}
+  </div>;
+}
+
+function LiveIndex() {
+  const index = useLoad<{ annual: { year: number; games: number }[] }>('/dashboard/search-index');
+  const rows = index.data?.annual ?? [];
+  if (index.error || !rows.length) return null;
+  return <ChartPanel spec={{
+    id: 'search_index', task: 'retrieval', view: 'models', kind: 'bar',
+    title: 'Игры в действующем поисковом индексе по годам выпуска', x: 'Год выпуска', y: 'Игр',
+    series: [{ name: 'В индексе', points: rows.map(r => [String(r.year), r.games]) }],
+  }} />;
+}
+
+function Lead({ run, task }: { run: Run; task: Task }) {
+  const research = run.research;
+  const plots = (...ids: string[]) => <Plots specs={ids.flatMap(id => run.charts.filter(s => s.id === id))} />;
+  switch (task) {
+    case 'hit': {
+      const hit = run.models.hit_calibrated;
+      return <>
+        <SummaryCards label="Хиты на тестовой выборке" items={[
+          { label: 'Игр на тесте', value: fmtInt(run.splits.test),
+            hint: isNum(run.config.hit_min_reviews) && isNum(run.config.hit_min_positive) && isNum(run.config.horizon_days)
+              ? `Хит от ${fmtInt(run.config.hit_min_reviews)} отзывов и ${fmtPct(run.config.hit_min_positive, 0)} положительных за ${fmtInt(run.config.horizon_days)} дн.` : undefined },
+          { label: 'Доля хитов', value: fmtPct(run.models.hit_distribution?.test_prevalence ?? run.models.hit_baseline?.pr_auc), hint: 'На тестовой выборке' },
+          { label: 'Порог вероятности', value: fmt(hit?.threshold, 3), hint: 'CatBoost после калибровки' },
+          { label: 'Найдено хитов', value: fmtPct(hit?.recall), hint: 'Полнота при этом пороге' },
+        ]} />
+        {plots('pr_curve', 'calibration_curve')}
+      </>;
     }
-    return 0;
-  });
-  const rows = keys.map((k, i) => {
-    const row: Row = {
-      Место: i + 1,
-      Модель: names[k] ?? k,
-      [nameOf(def.primary)]: run.models[k][def.primary] as number,
-    };
-    Object.entries(run.models[k]).forEach(([field, v]) => {
-      if (typeof v === 'number') row[nameOf(field)] = v;
-    });
-    return row;
-  });
-  if (!rows.length)
-    return (
-      <section className="ml-panel">
-        <h2>Оценка пока недоступна</h2>
-        <p>
-          {task === 'retrieval'
-            ? 'Нужна разметка релевантных игр для отложенных запросов. Задайте RADAR_QRELS перед расчётом.'
-            : 'Не хватает наблюдений для оценки сегментов.'}
-        </p>
-      </section>
-    );
-  return (
-    <>
-      <SummaryCards
-        label="Лидер на test"
-        items={[
-          {
-            label: 'Первое место на test',
-            value: String(rows[0]['Модель']),
-            hint: 'По метрике ' + nameOf(def.primary),
-          },
-          {
-            label: nameOf(def.primary),
-            value: fmt(rows[0][nameOf(def.primary)]),
-            hint: metricInfo(def.primary).lower ? 'Меньше — лучше' : 'Больше — лучше',
-          },
-          { label: 'Моделей в сравнении', value: fmtInt(rows.length) },
-        ]}
-      />
-      <DataTable
-        title="Метрики расчёта"
-        rows={rows}
-        note={
-          task === 'retrieval'
-            ? 'Запросов — ' +
-              run.research.query_count +
-              ', кандидатов — ' +
-              run.research.candidates +
-              ', K = ' +
-              run.research.k +
-              (run.source === 'synthetic'
-                ? '. Тестовая релевантность определяется пересечением жанров.'
-                : '. Использована разметка запросов.')
-            : task === 'clustering'
-              ? 'Исследование по векторам описаний. Сегменты не используются для прогноза.'
-              : 'Выборка test. Сортировка таблицы не меняет место модели.'
-        }
-      />
-    </>
-  );
+    case 'rating': {
+      const rating = run.models.rating_model;
+      return <>
+        <SummaryCards label="Прогноз рейтинга CatBoost" items={[
+          { label: 'MAE', value: fmt(rating?.mae), hint: 'Средняя абсолютная ошибка' },
+          { label: 'RMSE', value: fmt(rating?.rmse), hint: 'Чувствительна к крупным ошибкам' },
+          { label: 'Смещение', value: fmt(rating?.bias), hint: 'Прогноз минус факт' },
+          { label: 'R²', value: fmt(rating?.r2), hint: 'Коэффициент детерминации' },
+        ]} />
+        {plots('prediction', 'time_rating')}
+      </>;
+    }
+    case 'genre':
+      return <>
+        <SummaryCards label="Жанровые метки" items={[
+          { label: 'Описаний на тесте', value: fmtInt(research.genre_test) },
+          { label: 'Жанров в обучении', value: fmtInt(Object.keys(research.genre_support ?? run.models.genre_tfidf?.per_genre_f1 ?? {}).length) },
+          { label: 'Новых меток на тесте', value: fmtInt(research.unknown_genre_assignments), hint: 'Вне словаря обучения' },
+        ]} />
+        {plots('genres_f1', 'genre_support')}
+      </>;
+    case 'retrieval':
+      return <>
+        <SummaryCards label="Условия сравнения поиска" items={[
+          { label: 'Кандидатов из обучения', value: fmtInt(research.candidates) },
+          { label: 'Размер выдачи K', value: fmtInt(research.k) },
+          { label: 'Запросов для охвата', value: fmtInt(research.probe_count ?? research.query_count) },
+          { label: 'Размеченных запросов', value: fmtInt(research.query_count) },
+        ]} />
+        {!research.query_count ? <div className="notice">Для оценки релевантности укажите файл RADAR_QRELS и пересчитайте аналитику. Охват показывает число уникальных игр в выдаче по всем запросам.</div>
+          : <p className="ml-note">{run.source === 'synthetic' ? 'В демонстрации релевантность определяет пересечение жанров.' : 'Релевантность определена разметкой RADAR_QRELS.'} Охват показывает, сколько разных игр попало в первые K позиций.</p>}
+        {plots('ranking', 'retrieval_coverage')}
+      </>;
+    case 'clustering': {
+      const profiles = Object.entries(research.cluster_profiles ?? {}).flatMap(([name, groups]) =>
+        groups.map(group => ({
+          Метод: names[name] ?? name, Сегмент: group.segment, Игр: group.games,
+          'Частые жанры': group.genres.map(genreLabel).join(', ') || '—',
+          Примеры: group.examples.join(' · ') || '—',
+        })));
+      return <>
+        <p className="ml-note">Сегменты построены по векторам описаний. Номера групп у каждого алгоритма свои. Жанры приведены для интерпретации групп.</p>
+        {plots('clusters', 'clusters_clustering_gmm')}
+        {!!profiles.length && <DataTable title="Профили сегментов" rows={profiles} />}
+      </>;
+    }
+    case 'market': {
+      const rows = run.market ?? [];
+      const games = rows.reduce((n, r) => n + r.releases, 0);
+      const hits = rows.reduce((n, r) => n + r.hits, 0);
+      return <>
+        <SummaryCards label="Рынок в выбранном расчёте" items={[
+          { label: 'Релизов с метками', value: fmtInt(games) },
+          { label: 'Хитов', value: fmtInt(hits) },
+          { label: 'Доля хитов', value: fmtPct(games ? hits / games : undefined) },
+          { label: 'Игр в каталоге', value: fmtInt(run.dq.catalog) },
+        ]} />
+        {plots('market_trend', 'market_share')}
+        <DataTable title="Итоги по годам выпуска" rows={rows.map(r => ({
+          Год: String(r.year), Релизы: r.releases, Хиты: r.hits,
+          'Доля хитов, %': r.releases ? 100 * r.hits / r.releases : null, 'Рейтинг Вилсона': r.rating,
+        }))} />
+      </>;
+    }
+  }
 }
 
-function Detail({
-  task,
-  run,
-  view,
-  segment,
-  change,
-}: {
-  task: Task;
-  run: Run;
-  view: Section;
-  segment: string;
-  change: (k: string, v: string) => void;
-}) {
-  const filters = run.charts.filter((c) => c.view === view && (c.task === task || c.task === 'shared'));
-  const segments = filters.flatMap((c) => (c.segment ? [c.segment] : []));
-  const group = segments.includes(segment) ? segment : segments[0];
-  const specs = filters.filter((c) => !c.segment || c.segment === group);
+function Details({ run, task }: { run: Run; task: Task }) {
+  const [segment, select] = useState('');
+  const charts = run.charts.filter(s => s.task === task);
+  const groups = charts.filter(s => s.view === 'features' && s.segment);
+  const group = groups.find(s => s.segment === segment) ?? groups[0];
+  const forecasts = run.forecast[task] ?? [];
   const folds = Object.entries(run.backtest.summary)
     .filter(([k]) => k.startsWith(task + '_'))
-    .flatMap(([k, values]) =>
-      Object.entries(values).map(([m, v]) => ({
-        Модель: names[k] ?? k,
-        Метрика: nameOf(m),
-        Среднее: v.mean,
-        'Станд. отклонение': v.std,
-        Фолдов: v.n,
-      })),
-    );
-  const comparison = run.models.hit_calibrated;
+    .flatMap(([k, values]) => Object.entries(values).map(([m, v]) => ({
+      Модель: names[k] ?? k, Метрика: metricName(m), Среднее: v.mean,
+      'Станд. отклонение': v.std, Фолдов: v.n,
+    })));
+  const hit = run.models.hit_calibrated;
   const costs = run.config.costs;
-  return (
-    <>
-      {view === 'models' && <ModelReport run={run} task={task} />}
-      {view === 'features' && segments.length > 0 && (
-        <div className="lab-tools">
-          <label>
-            Сегмент по первому жанру
-            <select value={group} onChange={(e) => change('segment', e.target.value)}>
-              {segments.map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </select>
-          </label>
-          <p>SHAP показывает вклад признаков. PSI сравнивает train и test целиком.</p>
-        </div>
-      )}
-      {view === 'quality' && (
-        <SummaryCards
-          label="Качество данных"
-          items={[
-            { label: 'Игр в каталоге', value: fmtInt(run.dq.catalog) },
-            { label: 'Игр с метками', value: fmtInt(run.dq.labeled) },
-            { label: 'Дубликаты отзывов', value: fmtInt(run.dq.label_window_duplicate_rows) },
-            { label: 'Проверки истории', value: fmtInt(run.dq.history_checks) },
-          ]}
-        />
-      )}
-      {view === 'cost' &&
-        (costs ? (
-          <>
-            <SummaryCards
-              label="Стоимость решения"
-              items={[
-                { label: 'Порог на валидации', value: fmt(comparison.threshold, 4) },
-                { label: 'Стоимость на test', value: fmt(comparison.cost, 2), hint: 'Условные единицы' },
-                { label: 'Экономия к baseline', value: fmt(comparison.savings, 2), hint: 'Условные единицы' },
-              ]}
-            />
-            <p>
-              Ложный хит стоит {fmt(costs[0], 2)}, пропущенный — {fmt(costs[1], 2)}. Порог выбран на валидации
-              для калиброванного CatBoost.
-            </p>
-          </>
-        ) : (
-          <p className="notice">
-            Стоимость не задана. Укажите RADAR_COST_FP и RADAR_COST_FN перед расчётом. Без них действует порог
-            0,5.
-          </p>
-        ))}
-      {specs.length > 0 && (
-        <div className={specs.length === 1 ? 'lab-single' : 'ml-grid-2'}>
-          {specs.map((s) => (
-            <ChartPanel key={s.id} spec={s} />
-          ))}
-        </div>
-      )}
-      {view === 'folds' && (
-        <>
-          <DataTable
-            title="Результаты по фолдам"
-            rows={folds}
-            note="Среднее и выборочное стандартное отклонение по доступным фолдам. Для одного фолда разброс не определён."
-          />
-          <DataTable
-            title="Состав выборок"
-            rows={run.backtest.folds.map((f) => ({
-              'Начало test': f.test_start,
-              Train: f.train,
-              Валидация: f.validation,
-              Test: f.test,
-              Статус: f.error ? 'Недостаточно данных' : 'Рассчитан',
-            }))}
-          />
-        </>
-      )}
-      {view === 'forecast' && (
-        <DataTable
-          title="Крупнейшие ошибки на test"
-          note="До 20 релизов с максимальным абсолютным отклонением. Прогноз рассчитан по доступным на дату релиза признакам."
-          rows={run.forecast[task].map((r) => ({
-            Игра: r.name,
-            'App ID': r.app_id,
-            Месяц: r.month,
-            Факт: r.actual,
-            Прогноз: r.forecast,
-            'Модуль ошибки': r.error,
-          }))}
-        />
-      )}
-      {view === 'features' && (
-        <DataTable
-          title="Стабильность признаков"
-          rows={run.drift.map((r) => ({
-            Признак: r.feature,
-            PSI: r.psi,
-            'Пропуски train, %': r.train_missing * 100,
-            'Пропуски test, %': r.test_missing * 100,
-          }))}
-        />
-      )}
-      {view === 'runs' && (
-        <>
-          <DataTable
-            title="Этапы расчёта"
-            rows={run.events.map((e) => ({
-              Этап: eventNames[e.stage] ?? e.stage,
-              Отметка: time(e.at),
-              'От начала, с': e.elapsed_seconds,
-            }))}
-          />
-          <DataTable
-            title="Параметры запуска"
-            rows={Object.entries({
-              ...run.config,
-              ...run.splits,
-              dataset_version: run.dataset_version,
-              run_id: run.run_id,
-            }).map(([k, v]) => ({
-              Параметр: k,
-              Значение: Array.isArray(v) ? v.join(' / ') : String(v ?? '—'),
-            }))}
-          />
-        </>
-      )}
-    </>
-  );
+  return <>
+    {task === 'genre' && run.research.genre_support && (
+      <DataTable title="Качество по жанрам" note="Одна игра может относиться к нескольким жанрам. В столбцах моделей указан F1."
+        rows={Object.entries(run.research.genre_support).map(([genre, count]) => {
+          const values: Record<string, number> = {};
+          for (const [key, row] of Object.entries(run.models)) {
+            const score = (row.per_genre_f1 as Record<string, unknown> | undefined)?.[genre];
+            if (isNum(score)) values[names[key] ?? key] = score;
+          }
+          return { Жанр: genreLabel(genre), Игр: count, ...values };
+        })} />
+    )}
+    {task === 'hit' && <>
+      <Plots specs={charts.filter(c => ['time_hit', 'review_hist'].includes(c.id))} />
+      {costs && hit && <>
+        <SummaryCards label="Стоимость ошибок CatBoost" items={[
+          { label: 'Цена ложного хита', value: fmt(costs[0], 2) },
+          { label: 'Цена пропуска', value: fmt(costs[1], 2) },
+          { label: 'Затраты на тесте', value: fmt(hit.cost, 2), hint: 'Условные единицы' },
+          { label: 'Экономия к базовой модели', value: fmt(hit.savings, 2) },
+        ]} />
+        <Plots specs={charts.filter(c => c.view === 'cost')} />
+      </>}
+    </>}
+    {task === 'rating' && <Plots specs={charts.filter(c => ['wilson_hist', 'rating_residuals'].includes(c.id))} />}
+    {!!forecasts.length && <DataTable title="Крупнейшие ошибки CatBoost на тесте"
+      note="До 20 релизов с наибольшим абсолютным отклонением."
+      rows={forecasts.map(r => ({
+        Игра: r.name, 'App ID': r.app_id, Месяц: r.month, Факт: r.actual, Прогноз: r.forecast, 'Модуль ошибки': r.error,
+      }))} />}
+    {!!folds.length && <>
+      <Plots specs={charts.filter(c => c.view === 'folds')} />
+      <details className="ml-details">
+        <summary>Бэктест по годам и состав выборок</summary>
+        <DataTable title="Результаты по фолдам" rows={folds} />
+        {task !== 'genre' && <DataTable title="Состав выборок" rows={run.backtest.folds.map(f => ({
+          'Начало теста': f.test_start, Обучение: f.train, Валидация: f.validation,
+          Тест: f.test, Статус: f.error ? 'Недостаточно данных' : 'Рассчитан',
+        }))} />}
+      </details>
+    </>}
+    {group && <>
+      <div className="lab-tools"><label>Вклад признаков CatBoost по первому жанру
+        <select value={group.segment} onChange={e => select(e.target.value)}>
+          {groups.map(s => <option key={s.id} value={s.segment}>{genreLabel(s.segment!)}</option>)}
+        </select>
+      </label></div>
+      <Plots specs={[group, ...run.charts.filter(s => s.id === 'drift')]} />
+      <details className="ml-details"><summary>Стабильность признаков и пропуски</summary>
+        <DataTable title="Стабильность признаков" rows={run.drift.map(r => ({
+          Признак: r.feature, PSI: r.psi, 'Пропуски train, %': r.train_missing * 100, 'Пропуски test, %': r.test_missing * 100,
+        }))} />
+      </details>
+    </>}
+    <details className="ml-details">
+      <summary>Параметры и этапы расчёта</summary>
+      <DataTable title="Этапы расчёта" rows={run.events.map(e => ({
+        Этап: eventNames[e.stage] ?? e.stage, Отметка: time(e.at), 'От начала, с': e.elapsed_seconds,
+      }))} />
+      <DataTable title="Параметры запуска" rows={Object.entries({
+        ...run.config, dataset_version: run.dataset_version, run_id: run.run_id,
+      }).map(([k, v]) => ({ Параметр: k, Значение: Array.isArray(v) ? v.join(' / ') : String(v ?? '—') }))} />
+    </details>
+  </>;
 }
 
-export default function Analysis({
-  task,
-  children,
-  refresh,
-}: {
-  task: Task;
-  children: ReactNode;
-  refresh: unknown;
+export default function Analysis({ task, snapshot, children }: {
+  task: Task; snapshot: ReturnType<typeof useSnapshot>; children: ReactNode;
 }) {
   const [params, setParams] = useSearchParams();
-  const pages = available[task],
-    view = pages.find((k) => k === params.get('view')) ?? 'overview';
-  const id = params.get('run') ?? '';
-  const { data, error, history, reload } = useSnapshot(id, refresh, view !== 'overview');
-  function change(key: string, value: string) {
+  const { data, error, id, history, reload } = snapshot;
+  function changeRun(value: string) {
     const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    if (key === 'view' && value === 'overview') next.delete('view');
-    setParams(next, { replace: key !== 'view' });
+    if (value) next.set('run', value);
+    else next.delete('run');
+    next.delete('view');
+    next.delete('segment');
+    setParams(next);
   }
-  return (
-    <div className="ml-panel-wrap lab-scope">
-      <nav className="lab-nav" aria-label="Содержание аналитики">
-        {pages.map((k) => (
-          <button
-            type="button"
-            className="ghost sm"
-            key={k}
-            aria-current={k === view ? 'page' : undefined}
-            onClick={() => change('view', k)}
-          >
-            {k === 'models' && task === 'market' ? 'Релизы и хиты' : sections[k]}
-          </button>
-        ))}
-      </nav>
-      {view === 'overview' ? (
-        children
-      ) : (
-        <>
-          <LoadState error={error ?? ''} loading={!data} reload={reload} />
-          {error && id && (
-            <div>
-              <button className="ghost sm" type="button" onClick={() => change('run', '')}>
-                Открыть последний расчёт
-              </button>
-            </div>
-          )}
-          {data && (
-            <>
-              <div className="ml-row lab-context">
-                <p>
-                  <b>{data.source === 'synthetic' ? 'Синтетические данные' : 'Исторические данные'}</b> ·{' '}
-                  {time(data.finished_at)} · {data.run_id.slice(0, 8)}
-                </p>
-                <label>
-                  Расчёт
-                  <select value={id} onChange={(e) => change('run', e.target.value)}>
-                    <option value="">Последний</option>
-                    {history?.map((r) => (
-                      <option value={r.run_id} key={r.run_id}>
-                        {time(r.finished_at)} · {r.run_id.slice(0, 8)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              <Detail
-                key={task + view + data.run_id}
-                run={data}
-                task={task}
-                view={view}
-                segment={params.get('segment') ?? ''}
-                change={change}
-              />
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
+  return <div className="ml-panel-wrap lab-scope" data-task={task}>
+    {((history?.length ?? 0) > 0 || data) && <div className="ml-row lab-context">
+      <p>{data && <><b>{data.source === 'synthetic' ? 'Синтетические данные' : 'Исторические данные'}</b> · {time(data.finished_at)} · {data.run_id.slice(0, 8)}</>}</p>
+      <label>Расчёт
+        <select value={id} onChange={e => changeRun(e.target.value)}>
+          <option value="">Последний</option>
+          {id && !history?.some(r => r.run_id === id) && <option value={id}>{id.slice(0, 8)}</option>}
+          {history?.map(r => <option value={r.run_id} key={r.run_id}>{time(r.finished_at)} · {r.run_id.slice(0, 8)}</option>)}
+        </select>
+      </label>
+    </div>}
+    {error && !id && <div className="notice lab-tools">
+      <span>Расширенная аналитика недоступна. {error}</span>
+      <button type="button" className="ghost sm" onClick={reload}>Повторить</button>
+    </div>}
+    {error && id && <>
+      <LoadState error={error} loading={false} reload={reload} />
+      <div><button className="ghost sm" type="button" onClick={() => changeRun('')}>Открыть последний расчёт</button></div>
+    </>}
+    {!data && !error && <LoadState error="" loading reload={reload} />}
+    {data && <Lead task={task} run={data} />}
+    {task === 'retrieval' && !id && data?.source !== 'synthetic' && (data || error) && <LiveIndex />}
+    {(data || (error && !id)) && children}
+    {data && <Details key={task + data.run_id} task={task} run={data} />}
+  </div>;
 }
 
 
@@ -4974,7 +4828,7 @@ export const caption = (s: string) => labels[s] ?? names[s] ?? s;
 
 ════════════════════════════════════════════════════════════════════════
 ### FILE: src\pages\ml\analysis\Plot.tsx
-### SIZE: 7350 B   MODIFIED: 2026-12-29 17:01:13
+### SIZE: 8061 B   MODIFIED: 2026-12-30 16:07:51
 ════════════════════════════════════════════════════════════════════════
 
 import { Component, useMemo, type ComponentProps, type ReactNode } from 'react';
@@ -4983,6 +4837,7 @@ import Chart from '../../../components/Chart';
 import { useChartTokens } from '../chartTokens';
 import { downloadCSV } from './DataTable';
 import theme from './theme.json';
+import { genreLabel } from '../../Analytics';
 import { caption } from './labels';
 
 type Pair = [string | number, number] | [number, number, number];
@@ -5072,7 +4927,11 @@ export default function Plot({ source, ...props }: ComponentProps<typeof Chart> 
 }
 
 const translated: Record<string, string> = {
-  review_hist: 'Количество отзывов за окно наблюдения',
+  review_hist: 'Распределение числа отзывов в обучении',
+  clusters: 'Размеры сегментов · K-Means',
+  time_rating: 'Рейтинг Вилсона по месяцам · CatBoost',
+  time_hit: 'Доля хитов по месяцам · CatBoost после калибровки',
+  prediction: 'Факт и прогноз рейтинга · CatBoost',
   wilson_hist: 'Распределение рейтинга Вилсона',
   genres_f1: 'F1 по каждому жанру',
   hit_prevalence: 'Доля хитов при разных порогах отзывов',
@@ -5091,8 +4950,12 @@ export function ChartPanel({ spec: s }: { spec: Spec }) {
       s.series[0]?.points.map((p) =>
         s.kind === 'hist'
           ? Number(p[0]).toLocaleString('ru-RU', { maximumFractionDigits: 3 })
-          : caption(String(p[0])),
+          : s.task === 'genre' ? genreLabel(String(p[0])) : caption(String(p[0])),
       ) ?? [];
+    if (s.kind === 'time') {
+      const categories = new Set(s.series.flatMap(l => l.points.map(p => caption(String(p[0])))));
+      names.splice(0, names.length, ...Array.from(categories).sort());
+    }
     const category = {
       type: 'category' as const,
       data: names,
@@ -5121,8 +4984,8 @@ export function ChartPanel({ spec: s }: { spec: Spec }) {
           name: caption(l.name),
           type: 'line',
           showSymbol: l.points.length < 24,
-          lineStyle: { width: 2, type: ['Идеал', 'Случайная модель'].includes(l.name) ? 'dashed' : 'solid' },
-          data: categorical ? l.points.map((p) => p[1]) : l.points,
+          lineStyle: { width: 2, type: ['Идеал', 'Случайная модель', 'hit_baseline'].includes(l.name) ? 'dashed' : 'solid' },
+          data: categorical ? names.map(name => l.points.find(p => caption(String(p[0])) === name)?.[1] ?? null) : l.points,
           markPoint: s.optimum
             ? {
                 data: [{ name: 'Оптимум', coord: s.optimum, value: s.optimum[0].toFixed(3) }],
@@ -5139,7 +5002,7 @@ export function ChartPanel({ spec: s }: { spec: Spec }) {
       };
     });
     return {
-      color: [colors['series-1'], colors['series-2'], colors['series-3'], colors['series-4']],
+      color: [colors['series-1'], colors['series-2'], colors['series-3'], colors['series-4'], colors.up, colors.muted],
       textStyle: { fontFamily: colors.font },
       legend: { type: 'scroll', top: 0, left: 0, right: 0, textStyle: { color: t.muted } },
       grid: { left: 6, right: 18, top: 65, bottom: 40, containLabel: true },

@@ -4,11 +4,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from utils.analytics import core
-from utils.analytics.models import backtest, costs, demo_train, quality, score, train
-from utils.analytics.pipeline import build
-from utils.analytics.source import generate, history, labels, load, prepare, settings, verify_history, work
-from utils.matrix import FEATURES
+from scripts import analytics_metrics as core
+from scripts.analytics import backtest, costs, demo_train, quality, score, train
+from scripts.analytics import build
+from scripts.analytics import generate, history, labels, load, prepare, settings, verify_history, work
+from scripts.analytics_metrics import FEATURES
 
 
 @pytest.fixture(scope="module")
@@ -176,6 +176,13 @@ def test_api(dataset):
         for task in ["genre", "hit", "rating"]:
             demo_train(task)
         run = build()
+        assert {"hit_logreg", "hit_random_forest", "rating_ridge", "rating_random_forest",
+                "genre_svm", "clustering_gmm", "clustering_kmeans", "retrieval_hybrid"} <= run["models"].keys()
+        assert {"hit_logreg", "rating_ridge", "genre_svm"} <= run["backtest"]["summary"].keys()
+        assert {chart["task"] for chart in run["charts"]} >= {
+            "hit", "rating", "genre", "retrieval", "clustering", "market"}
+        for profiles in run["research"]["cluster_profiles"].values():
+            assert sum(row["games"] for row in profiles) == min(2000, run["research"]["genre_test"])
         for route in [
             "ready",
             "metrics",
@@ -196,10 +203,12 @@ def test_api(dataset):
         assert client.get("/api/v1/metrics/invalid").status_code == 404
         assert client.get("/api/v1/forecast?limit=500").json()["error"]["code"] == "invalid_parameters"
         assert len(client.get("/api/v1/forecast?limit=2&offset=2").json()["items"]) == 2
-        assert client.get("/api/v1/models?task=rating").json().keys() == {"rating_baseline", "rating_model"}
+        assert client.get("/api/v1/models?task=rating").json().keys() == {
+            "rating_baseline", "rating_model", "rating_ridge", "rating_random_forest"
+        }
         assert "model_ready" in client.get("/health").json()
         assert client.get("/dashboard/metrics").status_code in (200, 404)
-        assert client.post("/predict", json={}).status_code == 422
+        assert client.post("/predict", json={"price": -1}).status_code == 422
 
 
 def test_published_contract(dataset, monkeypatch, tmp_path):
@@ -210,7 +219,8 @@ def test_published_contract(dataset, monkeypatch, tmp_path):
 
     import joblib
 
-    from utils.analytics import api, models, pipeline, source
+    from scripts import api, analytics as models
+    pipeline = source = models
 
     df, cat = dataset
     c = settings()
@@ -246,15 +256,16 @@ def test_published_contract(dataset, monkeypatch, tmp_path):
         def __init__(self, path, device, local_files_only):
             assert local_files_only and device == "cpu" and str(path) == str(art / "encoder")
 
-        def encode(self, texts, normalize_embeddings):
+        def encode(self, texts, normalize_embeddings, **kwargs):
             assert normalize_embeddings
             return models.normalize(local["svd"].transform(local["tfidf"].transform(texts)))
 
     monkeypatch.setitem(
         sys.modules, "sentence_transformers", SimpleNamespace(SentenceTransformer=EncoderDouble)
     )
-    for module in (pipeline, models):
-        monkeypatch.setattr(module, "ART", art)
+    monkeypatch.setattr(models, "ART", art)
+    monkeypatch.setattr(models, "ml_threads", lambda: 2)
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(set_num_threads=lambda n: None))
     monkeypatch.setattr(source, "REPORT", report)
     monkeypatch.setattr(source, "CORE", source_dir / "processed")
     monkeypatch.setenv("RADAR_ANALYTICS_MODE", "project")
@@ -262,7 +273,10 @@ def test_published_contract(dataset, monkeypatch, tmp_path):
         monkeypatch.delenv(key, raising=False)
     monkeypatch.setattr(pipeline, "backtest", lambda *args: {"folds": [], "summary": {}})
     result = pipeline.build()
-    assert "retrieval_embeddings" not in result["models"]
+    assert not any(key.startswith("retrieval_") for key in result["models"])
+    assert result["research"]["probe_count"] > 0
+    assert result["research"]["retrieved_unique"]["retrieval_hybrid"] > 0
+    assert not any(chart["id"] == "ranking" for chart in result["charts"])
     assert result["models"]["genre_embeddings"]["micro_f1"] == pytest.approx(dense["genre_lsa"]["micro_f1"])
     assert result["models"]["hit_calibrated"]["threshold"] == 0.5
     assert "cost" not in result["models"]["hit_calibrated"]
@@ -273,7 +287,8 @@ def test_published_contract(dataset, monkeypatch, tmp_path):
         qrels, [dict(query_app_id=int(te.iloc[0].app_id), relevant_app_ids=[int(tr.iloc[0].app_id)])]
     )
     reranked, info = models.text_models(cat, c["train_end"], c["valid_end"], bundle=bundle)
-    assert info["query_count"] == 1 and "retrieval_embeddings" in reranked
+    assert info["query_count"] == 1
+    assert {"retrieval_embeddings", "retrieval_tfidf", "retrieval_lsa", "retrieval_hybrid"} <= reranked.keys()
     source.put(
         qrels, [dict(query_app_id=int(tr.iloc[0].app_id), relevant_app_ids=[int(tr.iloc[0].app_id)])]
     )
@@ -284,3 +299,61 @@ def test_published_contract(dataset, monkeypatch, tmp_path):
         api.snapshot()
     assert err.value.status == 409
     assert api.snapshot(result["run_id"])["run_id"] == result["run_id"]
+
+
+def test_embedding_reuse(tmp_path, monkeypatch):
+    from scripts import data_store
+
+    path = tmp_path / "encoder"
+    path.mkdir()
+    marker = path / "modules.json"
+    marker.write_text("[]")
+    cache = tmp_path / "vectors.npz"
+    calls = []
+
+    def encode(texts, path, workers, threads, batch):
+        calls.append(texts)
+        assert 1 <= workers * threads <= 4
+        return [[len(text), 1] for text in texts]
+
+    monkeypatch.setattr(data_store, "_encode_missing", encode)
+    monkeypatch.setattr(data_store, "guard", lambda *_: None)
+    monkeypatch.setenv("ML_THREADS", "4")
+    monkeypatch.setenv("EMBEDDING_WORKERS", "4")
+    rows = pd.DataFrame({"app_id": [20, 10], "description": ["play", "battle"]})
+    data_store.catalog_vectors(rows, path, cache, save=True)
+    again = data_store.catalog_vectors(rows.iloc[::-1], path, cache)
+    assert again[:, 0].tolist() == [6, 4] and calls == [["play", "battle"]]
+    rows.loc[0, "description"] = "new"
+    rows.loc[2] = [30, "explore"]
+    assert data_store.catalog_vectors(rows, path, cache)[:, 0].tolist() == [3, 6, 7]
+    assert calls[-1] == ["new", "explore"]
+    marker.write_text("[{}]")
+    data_store.catalog_vectors(rows, path, cache)
+    assert calls[-1] == rows.description.tolist()
+    cache.write_bytes(b"partial")
+    data_store.catalog_vectors(rows, path, cache, save=True)
+    assert len(calls) == 4
+
+
+def test_weighted_resource_usage(monkeypatch, tmp_path):
+    import json
+    from scripts import telemetry
+    from scripts.common import atomic_json
+
+    monkeypatch.setenv("RADAR_HOST_CPUS", "24")
+    report, journal = tmp_path / "report.json", tmp_path / "journal.json"
+    atomic_json(report, {"hit_baseline": {"pr_auc": 0.1}})
+    stages = [
+        dict(group="training", name="fit", kind="ml", seconds=3, cpu_available=20,
+             cpu_avg_pct=100, vectors_encoded=100),
+        dict(group="training", name="publish", kind="storage", seconds=1, cpu_available=20,
+             cpu_avg_pct=20, vectors_reused=100),
+        dict(group="training", name="write", kind="storage", seconds=0.01, cpu_avg_pct=None),
+    ]
+    atomic_json(journal, {"run_id": "test", "stages": stages})
+    telemetry.publish(report, journal, "test", ["training"])
+    stats = json.loads(report.read_text())["spark"]
+    assert stats["cpu_avg_pct"] == 80 and stats["cpu_avg_cores"] == 16
+    assert stats["cpu_host_pct"] == pytest.approx(100 * 16 / 24)
+    assert stats["vectors_encoded"] == stats["vectors_reused"] == 100
