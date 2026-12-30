@@ -355,6 +355,43 @@ def test_published_contract(dataset, monkeypatch, tmp_path):
     assert api.snapshot(result["run_id"])["run_id"] == result["run_id"]
 
 
+def test_retrieval_blas_limit(monkeypatch, tmp_path):
+    """Check the actual BLAS limit before multiplying float32 query batches."""
+    from scipy.sparse import csr_matrix
+    from threadpoolctl import threadpool_info
+    from scripts import train
+
+    models = train.notebook_models()
+    monkeypatch.setenv("RADAR_ANALYTICS_MODE", "project")
+    monkeypatch.delenv("RADAR_QRELS", raising=False)
+    monkeypatch.setattr(models.lab, "REPORT", tmp_path)
+    monkeypatch.setattr(models.telemetry, "ml_threads", lambda: 20)
+    batches = []
+
+    class Queries(np.ndarray):
+        def __matmul__(self, other):
+            pools = [p for p in threadpool_info() if p["user_api"] == "blas"]
+            assert all(p["num_threads"] == 1 for p in pools)
+            batches.append(len(self))
+            return np.asarray(self) @ other
+
+    rng = np.random.default_rng(42)
+    games = pd.DataFrame({"app_id": np.arange(600), "genres": "Action"})
+    x = csr_matrix(rng.random((600, 8)))
+    v = rng.standard_normal((600, 384), dtype=np.float32)
+    result = {}
+    info = models.retrieval(
+        games[:300], games[450:], x[:300], x[450:], v[:300], v[450:].view(Queries), result, 42,
+        validation=(games[300:450], x[300:450], v[300:450].view(Queries)),
+    )
+    assert sum(batches) == 300
+    assert info["query_count"] == info["validation_query_count"] == 150
+    assert len(result) == 4
+    for row in result.values():
+        assert row["ndcg_at_k"] == pytest.approx(1.0)
+        assert row["validation_metrics"]["ndcg_at_k"] == pytest.approx(1.0)
+
+
 def test_embedding_reuse(tmp_path, monkeypatch):
     from scripts import data_store
 

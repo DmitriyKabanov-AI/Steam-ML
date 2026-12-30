@@ -1758,6 +1758,9 @@ if __name__ == "__main__":
                         help="Build a snapshot using already prepared data and models")
     args = parser.parse_args()
     if args.build_only:
+        # Notebook 03 streams stderr from this child. Include the failing frame on native faults.
+        import faulthandler
+        faulthandler.enable()
         if is_demo():
             build()
         else:
