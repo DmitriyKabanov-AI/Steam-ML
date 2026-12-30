@@ -24,20 +24,27 @@
   align-items: flex-start;
   flex-wrap: nowrap;
 }
-/* Chips render like in the title mode (lookup): single row, one line,
-   ellipsis on overflow, so the empty-search panel keeps the same height. */
-.search-try .chip {
-  flex: 0 1 auto;
+/* Keep each title inside its own text-sized, bordered chip. If the three
+   titles do not fit on one row, wrap whole chips instead of clipping names. */
+.search-try .try-chips[data-mode="lookup"] {
+  flex-wrap: wrap;
+}
+.search-try .try-chips[data-mode="lookup"] > .chip {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: fit-content;
   max-width: 100%;
   min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  text-align: left;
+  padding-block: 6px;
 }
 /* A single description chip (search mode shows one): always ONE line, never
    truncated, chip edges hug the text length (fit-content, no max-width cut,
    no wrapping down). */
-.search-try .try-chips:has(> .chip:only-child) .chip {
+.search-try .try-chips[data-mode="search"] > .chip {
   flex: 0 0 auto;
   width: fit-content;
   max-width: none;

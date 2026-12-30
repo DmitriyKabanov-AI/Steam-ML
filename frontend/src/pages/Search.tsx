@@ -87,7 +87,7 @@ export default function Search(){
             <span key={mode+'-'+spin} className={spin?'spin-once':''}><Icon name="refresh" size={14}/></span>
           </button>
         </div>
-        <div className="try-chips" key={mode+'-'+spin} aria-busy={nameLoading} aria-live="polite">
+        <div className="try-chips" data-mode={mode} key={mode+'-'+spin} aria-busy={nameLoading} aria-live="polite">
           {nameLoading?<p className="try-message muted">Подбираем игры по выбранным фильтрам…</p>:
             mode==='lookup'&&currentNameResponse?.failed?<p className="try-message muted">Не удалось загрузить варианты. Повторите.</p>:
             !visibleExamples.length?<p className="try-message muted">{mode==='lookup'?'Нет вариантов названий по выбранным фильтрам.':'Все варианты описаний в этой сессии уже показаны.'}</p>:

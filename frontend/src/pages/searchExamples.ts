@@ -2,7 +2,7 @@ import type { Game } from '../api';
 import { matchesReleaseDate, type ReleaseDateRange } from '../components/YearPicker';
 import { splitValues } from '../components/metadata';
 
-export const EXAMPLE_COUNT = 6;
+export const EXAMPLE_COUNT = 3;
 export const DESCRIPTION_EXAMPLE_COUNT = 1;
 const STORAGE_KEY = 'steam-radar.search-description-history.v1';
 
