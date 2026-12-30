@@ -22,10 +22,12 @@
   min-width: 0;
   justify-content: center;
   align-items: flex-start;
+  flex-wrap: nowrap;
 }
-/* Description chips (search mode) render like title chips (lookup mode):
-   one line, ellipsis, no wrapping, so the panel height stays the same. */
+/* Chips render like in the title mode (lookup): single row, one line,
+   ellipsis on overflow, so the empty-search panel keeps the same height. */
 .search-try .chip {
+  flex: 0 1 auto;
   max-width: 100%;
   min-width: 0;
   white-space: nowrap;
