@@ -38,12 +38,13 @@ Jupyter, Engine, исторический DAG Airflow и обучение кан
 
 ```bash
 docker compose config --quiet
+docker compose up -d --wait clickhouse
 docker compose --profile frontend run --rm --build --no-deps frontend
 docker compose up -d --no-deps engine notebook api
 docker compose up -d --no-deps airflow
 ```
 
-Последняя команда нужна при использовании Airflow. ClickHouse должен быть запущен. Для существующих весов, соответствующих обработанных таблиц и локального энкодера можно обновить аналитику отдельно
+Последняя команда нужна при использовании Airflow. При пересоздании ClickHouse запросы к нему будут временно недоступны. Для существующих весов, соответствующих обработанных таблиц и локального энкодера можно обновить аналитику отдельно
 
 ```bash
 docker compose exec -T engine python -m scripts.analytics --build-only
@@ -61,11 +62,13 @@ docker compose exec -T engine python -m scripts.analytics --build-only
 | `RADAR_SPARK_CORES` | 16 | Локальные потоки Spark |
 | `RADAR_ML_THREADS` | 20 | Общий бюджет на этапе ML, внутри контейнера передаётся как `ML_THREADS` |
 | `EMBEDDING_WORKERS`, `EMBEDDING_BATCH_SIZE` | 4, 64 | До четырёх процессов по пять потоков на большом каталоге. Бюджет ограничен доступной квотой CPU |
-| `RADAR_ENGINE_MEM_LIMIT` | 29g | Лимит Engine |
-| `RADAR_AIRFLOW_MEM_LIMIT`, `JUPYTER_MEM_LIMIT` | 24g | Лимит каждого из двух сервисов |
+| `clickhouse.mem_limit` | 4g | Лимит ClickHouse |
+| `airflow.mem_limit` | 4g | Лимит Airflow |
+| `engine.mem_limit` | 8g | Лимит Engine |
+| `JUPYTER_MEM_LIMIT` | 24g | Лимит Jupyter |
 | `RADAR_HOST_CPUS` | 24 | Знаменатель для оценки доли CPU сервера. Укажите доступные Docker ядра |
 
-Для изменения старых настроек `ENGINE_CPUS`, `SPARK_CORES`, `ML_THREADS`, `ENGINE_MEM_LIMIT` и `AIRFLOW_MEM_LIMIT` в локальном .env используйте соответствующие имена с префиксом `RADAR_` из таблицы. Память API и ClickHouse сохранена.
+Лимиты ClickHouse, Airflow и Engine заданы непосредственно в `docker-compose.yml`. Старые значения `CH_MEM_LIMIT`, `RADAR_AIRFLOW_MEM_LIMIT` и `RADAR_ENGINE_MEM_LIMIT` из `.env` на них больше не влияют. При `SPARK_DRIVER_MEMORY=18g` запускайте Spark из Jupyter через ноутбук 01. Для такого драйвера в Engine и Airflow недостаточно памяти.
 
 20 из 24 CPU дают потолок около 83% для одного активного контейнера. Средняя загрузка зависит от вычислений и ввода-вывода. Во вкладке «Данные по моделям» отображаются взвешенная загрузка CPU, число занятых ядер и время с замерами. Доля CPU сервера охватывает записанные этапы пайплайна. Суммарную нагрузку всех сервисов можно наблюдать через `docker stats`.
 
