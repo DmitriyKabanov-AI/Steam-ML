@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import './mlNavigation.css';
 import { useSearchParams } from 'react-router-dom';
 import { Icon } from '../../components/ui';
@@ -37,7 +38,7 @@ function reportVersion(r: Report | undefined): string | undefined {
   return undefined;
 }
 
-export default function MlPage() {
+export default function MlPage({ reportTarget }: { reportTarget: HTMLElement | null }) {
   const report = useLoad<Report>('/dashboard/metrics');
   const [params, setParams] = useSearchParams();
   const runId = params.get('run') ?? '';
@@ -90,6 +91,7 @@ export default function MlPage() {
 
   return (
     <div className="ml">
+      {reportTarget && createPortal(<button type="button" disabled={!selectedReport} onClick={download}><Icon name="download" size={16} />Report.json</button>, reportTarget)}
       <header className="page-head ml-head">
         <div>
           <h1>Качество моделей</h1>
@@ -98,7 +100,6 @@ export default function MlPage() {
         </div>
         <div className="page-actions">
           <button type="button" className={'ghost' + (busy ? ' is-busy' : '')} onClick={refresh}><Icon name="refresh" size={16} className="spin-on-busy" />Обновить отчёт</button>
-          <button type="button" disabled={!selectedReport} onClick={download}><Icon name="download" size={16} />Report.json</button>
         </div>
       </header>
 

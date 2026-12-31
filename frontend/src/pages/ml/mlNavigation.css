@@ -22,3 +22,33 @@
 :root[data-theme=dark] .ml-analytics-tabs { background: var(--bg) }
 
 .ml-analytics-tabs > .ml-tab { scroll-snap-align: center }
+
+/* Report download lives in the shared top bar only on the ML route. */
+.ml-report-slot { display: contents }
+.ml-topbar .top-actions { flex: none }
+@media (max-width: 760px) {
+  .ml-topbar .top-actions { gap: 6px }
+  .ml-topbar .theme-label { display: none }
+  .ml-topbar .theme-btn { padding: 0 10px }
+  .ml-topbar .compact-health { font-size: 0; gap: 0; padding: 6px }
+}
+@media (max-width: 420px) {
+  .ml-topbar { gap: 8px }
+  .ml-topbar .ml-report-slot button { padding: 0 10px; gap: 5px }
+}
+
+/* Two equal-sized panels on wide screens; retain the shared stacked mobile layout. */
+.ml-grid-2.ml-data-process-grid { align-items: stretch }
+.ml-panel.ml-data-process { gap: 10px }
+.ml-data-process .ml-data-source-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px }
+.ml-data-process .ml-data-source-facts > div { display: grid; align-content: start; gap: 3px; padding: 6px 0; line-height: 1.4 }
+.ml-data-process .ml-data-source-facts dd { text-align: left; min-width: 0 }
+.ml-data-process .ml-steps { gap: 7px }
+.ml-data-process .ml-steps li { grid-template-columns: 26px minmax(0, 1fr); column-gap: 10px }
+.ml-data-process .ml-steps li::before { width: 26px; height: 26px; border-radius: 8px }
+.ml-data-process .ml-steps h4 { margin: 0; font-size: 13px; font-weight: 650 }
+.ml-data-process .ml-steps p { font-size: 12px; line-height: 1.4 }
+.ml-data-process .ml-block-head p { line-height: 1.4 }
+@media (max-width: 420px) {
+  .ml-data-process .ml-data-source-facts { grid-template-columns: 1fr }
+}

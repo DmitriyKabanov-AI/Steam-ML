@@ -57,35 +57,30 @@ export default function DataSection({ published, snapshot, historical, loading, 
       </>}
       {!historical && snapshot?.source !== 'synthetic' && <LoadState error={load.error} loading={!d} reload={load.reload} />}
       {!historical && snapshot?.source !== 'synthetic' && d && (
-        <>
-          <section className="ml-panel" aria-labelledby="ml-d-facts">
+        <div className="ml-grid-2 ml-data-process-grid">
+          <section className="ml-panel ml-data-process" aria-labelledby="ml-d-facts">
             <div className="ml-block-head"><h2 id="ml-d-facts">Что известно об источниках</h2></div>
-            <dl className="ml-facts">
+            <dl className="ml-facts ml-data-source-facts">
               <div><dt>Срез отзывов</dt><dd>{d.label_summary?.review_snapshot || '\u2014'}</dd></div>
-              <div><dt>Даты отзывов</dt><dd>{d.review_dates?.min || '\u2014'} \u2014 {d.review_dates?.max || '\u2014'}</dd></div>
-              <div><dt>Даты размеченных релизов</dt><dd>{d.first_release || '\u2014'} \u2014 {d.last_release || '\u2014'}</dd></div>
+              <div><dt>Даты отзывов</dt><dd>{d.review_dates?.min || '\u2014'} — {d.review_dates?.max || '\u2014'}</dd></div>
+              <div><dt>Даты размеченных релизов</dt><dd>{d.first_release || '\u2014'} — {d.last_release || '\u2014'}</dd></div>
               <div><dt>Доля хитов (опубликовано)</dt><dd>{fmtPct(hitShare, 1)}</dd></div>
               <div><dt>Средний рейтинг Вилсона</dt><dd>{fmt(d.mean_rating, 3)}</dd></div>
               <div><dt>Полное покрытие отзывов</dt><dd>{coverage === true ? 'Подтверждено' : coverage === false ? 'Не подтверждено' : '\u2014'}</dd></div>
             </dl>
+            <div className="ml-block-head"><h3 id="ml-d-path">Путь данных</h3><p>Схема процесса, а не статус запущенного DAG. Прогресс и ошибки смотрите в Airflow. Новые данные не заменяют текущую модель автоматически.</p></div>
+            <ol className="ml-steps">
+              {STEPS.map(([title, text]) => <li key={title}><h4>{title}</h4><p>{text}</p></li>)}
+            </ol>
           </section>
-
-          <div className="ml-grid-2">
-            <section className="ml-panel" aria-labelledby="ml-d-path">
-              <div className="ml-block-head"><h2 id="ml-d-path">Путь данных</h2><p>Схема процесса, а не статус запущенного DAG. Прогресс и ошибки смотрите в Airflow. Новые данные не заменяют текущую модель автоматически.</p></div>
-              <ol className="ml-steps">
-                {STEPS.map(([title, text]) => <li key={title}><h3>{title}</h3><p>{text}</p></li>)}
-              </ol>
-            </section>
-            <section className="ml-panel" aria-labelledby="ml-d-stack">
-              <div className="ml-block-head"><h2 id="ml-d-stack">Стек и сервисы проекта</h2></div>
-              <dl className="ml-facts">{STACK.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-              <ul className="ml-links" role="list">
-                {serviceLinks().map(({label,href,detail}) => <li key={href}><a href={href} target="_blank" rel="noreferrer"><span>{label} <small>· {detail}</small></span><Icon name="external" size={14} /><span className="sr-only"> (откроется в новой вкладке)</span></a></li>)}
-              </ul>
-            </section>
-          </div>
-        </>
+          <section className="ml-panel" aria-labelledby="ml-d-stack">
+            <div className="ml-block-head"><h2 id="ml-d-stack">Стек и сервисы проекта</h2></div>
+            <dl className="ml-facts">{STACK.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+            <ul className="ml-links" role="list">
+              {serviceLinks().map(({label,href,detail}) => <li key={href}><a href={href} target="_blank" rel="noreferrer"><span>{label} <small>· {detail}</small></span><Icon name="external" size={14} /><span className="sr-only"> (откроется в новой вкладке)</span></a></li>)}
+            </ul>
+          </section>
+        </div>
       )}
     </div>
   );
