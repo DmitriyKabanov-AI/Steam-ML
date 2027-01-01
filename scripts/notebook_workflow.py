@@ -158,9 +158,7 @@ def _env(state):
                COMPLETE_REVIEW_COVERAGE=str(state['coverage']).lower(), PYTHONUNBUFFERED='1')
     for key in ('train_end','valid_end'):
         if state.get(key): env['RADAR_'+key.upper()]=state[key]
-    scratch = ROOT / 'spark-state' / 'notebook-tmp'
-    scratch.mkdir(parents=True, exist_ok=True)
-    env['SPARK_LOCAL_DIRS'] = str(scratch)
+    env.setdefault("SPARK_LOCAL_DIRS", str(ROOT / "spark-state/notebook-tmp"))
     return env
 
 
@@ -173,13 +171,6 @@ def _effective_config_hash(state):
         if state.get(key):
             c[key] = state[key]
     return hashlib.sha256(json.dumps(c, sort_keys=True, default=str).encode()).hexdigest()
-
-
-def _config_hash():
-    path = Path(os.getenv('RADAR_CONFIG', str(ROOT/'config/default.yaml')))
-    if not path.is_absolute():
-        path = ROOT/path
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _stream_download(proc):
@@ -347,8 +338,8 @@ def run(stage):
             raise RuntimeError(f'Complete previous stages first: {STAGES[:index]}')
         if index >= 2 and not state['snapshot']:
             raise ValueError('Verify the review collection cutoff in 01_data_preparation.ipynb first.')
-        if index > STAGES.index('transform') and (state.get('config_sha256') != _config_hash() or
-                (state.get('effective_config_sha256') is not None and state['effective_config_sha256'] != _effective_config_hash(state))):
+        # Existing checkpoints include this same digest regardless of the config source.
+        if index > STAGES.index('transform') and state.get('effective_config_sha256') != _effective_config_hash(state):
             raise RuntimeError('Configuration changed after transform. Repeat 01_data_preparation.ipynb before training.')
         state['completed'] = [s for s in state['completed'] if STAGES.index(s) < index]
         state['last_error'] = None
@@ -392,7 +383,7 @@ def run(stage):
         if stage == 'publish':
             telemetry.publish(REPORT/'metrics.json', TELEMETRY, run_id, STAGES[:-1])
         if stage == 'transform':
-            state['config_sha256'] = _config_hash()
+            state.pop('config_sha256', None)  # Legacy digest of the YAML file
             state['effective_config_sha256'] = _effective_config_hash(state)
         state['completed'].append(stage)
         state['updated'] = _now()

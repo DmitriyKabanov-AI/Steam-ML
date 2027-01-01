@@ -1,6 +1,8 @@
 """Chromium check. Intercept only local test responses, including the ClickHouse contract."""
 
+import json
 import os
+import zipfile
 import shutil
 import tempfile
 from pathlib import Path
@@ -59,6 +61,8 @@ def check():
                 return route.fulfill(json={"annual": [{"year": r["year"], "games": r["releases"]} for r in run["market"]]})
             if path == "/dashboard/market":
                 return route.fulfill(json=market)
+            if path in {"/dashboard/overview", "/dashboard/model-data-context"}:
+                return route.fulfill(json={})
             if path.startswith("/dashboard/shap/"):
                 return route.fulfill(
                     path=output() / "notebooks/after" / ("shap_" + path.split("/")[-1] + ".png")
@@ -95,6 +99,25 @@ def check():
         page.locator("[data-chart=pr_curve] canvas").wait_for()
         assert page.locator(".ml-analytics-tabs .ml-badge").all_text_contents() == ["Опубликовано"] * 5
         assert page.locator(".ml-tabs b").all_text_contents() == ["Аналитика", "Данные по моделям"]
+        # The report action is mounted in the shared application header.
+        with page.expect_download() as report:
+            page.locator(".ml-topbar .ml-report-slot button").click()
+        assert report.value.suggested_filename == "Report.json"
+        payload = json.loads(report.value.path().read_text(encoding="utf-8"))
+        assert payload["run_id"] == run["run_id"]
+        assert payload["dataset_version"] == run["dataset_version"]
+        page.locator("#ml-tab-data").click()
+        page.locator("#slr-md-comparison").wait_for()
+        assert page.locator(".slr-md-summary").count() == 5
+        assert page.locator(".slr-md-table").count() == 5
+        with page.expect_download() as export:
+            page.get_by_role("button", name="Скачать все метрики в Excel").click()
+        with zipfile.ZipFile(export.value.path()) as workbook:
+            assert workbook.testzip() is None
+            assert "Лучшие модели" in workbook.read("xl/workbook.xml").decode()
+            assert len([name for name in workbook.namelist() if name.startswith("xl/worksheets/")]) == 6
+        tested.append("model-data/exports")
+        page.locator("#ml-tab-market").click()
         expected = {
             "hit": {"pr_curve", "calibration_curve", "time_hit", "threshold_cost"},
             "rating": {"prediction", "time_rating", "rating_residuals"},
@@ -187,7 +210,7 @@ def check():
                 checks=tested,
                 chart_labels=sorted(charts),
                 errors=errors,
-                export=["CSV", "PNG"],
+                export=["CSV", "PNG", "Report.json", "XLSX"],
                 market_backend="synthetic response",
                 analytics_backend="FastAPI TestClient",
             ),
@@ -198,7 +221,7 @@ def check():
             len(tested),
             "views,",
             len(charts),
-            "chart labels, CSV, PNG, status, filters, pagination OK",
+            "chart labels, JSON, XLSX, CSV, PNG, status, filters, pagination OK",
         )
         browser.close()
 

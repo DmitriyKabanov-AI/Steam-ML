@@ -11,14 +11,19 @@ from typing import Any
 
 import numpy as np
 
-from utils.analytics.api import snapshot
-from utils.analytics.source import is_demo, output, put, read
-from utils.common import ROOT
+from scripts.api import snapshot
+from scripts.analytics import is_demo, output, put, read
+from scripts.common import ROOT
 
 
 def numbers(v: Any, path: str = "") -> dict[str, float]:
     if isinstance(v, dict):
-        return {k: n for key, value in v.items() for k, n in numbers(value, path + "/" + key).items()}
+        # Wall-clock timings vary across runs even for identical predictions.
+        return {
+            k: n for key, value in v.items()
+            if key not in {"train_seconds", "vectorizer_fit_seconds"}
+            for k, n in numbers(value, path + "/" + key).items()
+        }
     if isinstance(v, list):
         return {k: n for i, value in enumerate(v) for k, n in numbers(value, f"{path}/{i}").items()}
     return {path: float(v)} if isinstance(v, (int, float)) else {}
@@ -38,7 +43,7 @@ def verify() -> None:
             "ML_THREADS": "2",
         }
         subprocess.run(
-            [sys.executable, "-m", "utils.analytics.pipeline"], cwd=ROOT, env=env, check=True, timeout=600
+            [sys.executable, "-m", "scripts.analytics"], cwd=ROOT, env=env, check=True, timeout=600
         )
         base = Path(tmp) / "synthetic/analytics"
         latest = read(base / "latest.json")["run_id"]

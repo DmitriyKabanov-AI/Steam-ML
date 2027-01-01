@@ -34,7 +34,14 @@ class Checks(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIsNotNone(importlib.import_module("scripts." + name))
 
-    def test_config(self):
+    def test_default_config(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(common, "ROOT", self.root):
+            self.assertEqual(common.config(), common.DEFAULT_CONFIG)
+            os.environ["RADAR_MODE"] = "full"
+            self.assertEqual(common.config()["mode"], "full")
+            self.assertEqual(common.DEFAULT_CONFIG["mode"], "sample")
+
+    def test_external_config(self):
         p = self.root / "config.yaml"
         p.write_text("""mode: sample
 seed: 42

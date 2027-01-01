@@ -3,9 +3,8 @@ x-env: &env
   CH_HOST: clickhouse
   CH_USER: radar
   CH_PASSWORD: ${CH_PASSWORD:?Set CH_PASSWORD}
-  # --- Pipeline config (mirrors config/default.yaml; .env overrides) ---
+  # Pipeline defaults match scripts.common.DEFAULT_CONFIG. Override them in .env.
   RADAR_MODE: ${RADAR_MODE:-sample}
-  RADAR_CONFIG: /app/config/default.yaml
   SAMPLE_PERCENT: ${SAMPLE_PERCENT:-5}
   SEED: ${SEED:-42}
   RADAR_TRAIN_END: ${RADAR_TRAIN_END:-2022-01-01}
@@ -23,10 +22,11 @@ x-env: &env
   KAGGLE_USERNAME: ${KAGGLE_USERNAME:-}
   KAGGLE_KEY: ${KAGGLE_KEY:-}
   HF_HOME: /app/data/cache
-  SPARK_CONF_DIR: /app/spark
+  SPARK_LOCAL_DIRS: /app/spark-state/notebook-tmp
   SPARK_MASTER: local[${RADAR_SPARK_CORES:-16}]
   SPARK_SHUFFLE_PARTITIONS: ${SPARK_SHUFFLE_PARTITIONS:-32}
-  PYSPARK_SUBMIT_ARGS: --driver-memory ${SPARK_DRIVER_MEMORY:-5g} pyspark-shell
+  PYSPARK_SUBMIT_ARGS: >-
+    --driver-memory ${SPARK_DRIVER_MEMORY:-5g} --conf spark.sql.session.timeZone=UTC --conf spark.ui.showConsoleProgress=false pyspark-shell
   ML_THREADS: ${RADAR_ML_THREADS:-20}
   # Independent CPU encoders share the ML budget. Keep nested BLAS pools small.
   EMBEDDING_WORKERS: ${EMBEDDING_WORKERS:-4}
@@ -125,7 +125,6 @@ services:
     environment:
       <<: *env
       JUPYTER_TOKEN: ${JUPYTER_TOKEN:?Set JUPYTER_TOKEN}
-      SPARK_LOCAL_DIRS: /app/spark-state/notebook-tmp
     command:
       - jupyter
       - lab

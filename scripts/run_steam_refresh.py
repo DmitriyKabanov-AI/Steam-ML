@@ -44,7 +44,7 @@ def refresh(asof='', *, scheduled_cutoff='', interval=1.2, full_rescan=False, fo
     yesterday=datetime.now(timezone.utc).date()-timedelta(days=1)
     requested=date.fromisoformat(asof or scheduled_cutoff or yesterday.isoformat())
     sync.paths(requested.isoformat())  # reject today and future
-    with _lock():  # Same shared filesystem lock as notebooks 00–11, held for all stages.
+    with _lock():  # Same shared filesystem lock as notebooks 00–04, held for all stages.
         guard(128*MIB)
         last_path=STATE/'last_collection.json'
         last=sync.read(last_path) if last_path.exists() else {}
@@ -61,7 +61,7 @@ def refresh(asof='', *, scheduled_cutoff='', interval=1.2, full_rescan=False, fo
                 if journal['state']!='published':
                     raise RuntimeError(f'Publication recovery required: {work}/promotion.json')
                 retain_baseline(work); save_counts(work); record_complete(work)
-                print(f'Published {work.name}; finish notebook 11 before opening another workspace.',flush=True)
+                print(f'Published {work.name}; verify publication and finish candidate cleanup before opening another workspace.',flush=True)
                 return SKIP
             if (work/'manifest.json').exists():
                 mode=sync.manifest(work)['full_rescan']
@@ -95,7 +95,7 @@ def refresh(asof='', *, scheduled_cutoff='', interval=1.2, full_rescan=False, fo
             raise RuntimeError('Queue count mismatch')
         if done==n and (work/'probe.json').exists():
             record_complete(work)
-            print(f'Collection {work.name}: {n:,}/{n:,} already complete. Review in notebooks 09–11; no new workspace created.',flush=True)
+            print(f'Collection {work.name}: {n:,}/{n:,} already complete. Review candidate status with scripts.sync_steam_reviews; no new workspace created.',flush=True)
             return SKIP
         sync.probe(work, interval)  # real live checks; never bypass source semantics
         sync.collect(work, interval)
@@ -104,7 +104,7 @@ def refresh(asof='', *, scheduled_cutoff='', interval=1.2, full_rescan=False, fo
             raise RuntimeError(f'Collection incomplete: {done}/{n}')
         record_complete(work)
         sync.status(work)
-        print(f'Data refresh complete. Use ASOF = {work.name!r} in notebooks 09, 10 and 11. Live models and tables are unchanged.',flush=True)
+        print(f'Data refresh complete. Use --asof {work.name} with scripts.sync_steam_reviews. Live models and tables are unchanged.',flush=True)
         return 0
 
 

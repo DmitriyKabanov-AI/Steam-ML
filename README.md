@@ -2,6 +2,8 @@
 
 A reproducible data engineering and machine learning project for Steam game research. Explore past launches, find similar games and estimate early launch outcomes before release. It is a retrospective research prototype for publishers, studios and market analysts. It does not predict sales or revenue.
 
+[Запуск и восстановление](docs/RUNBOOK.md) · [Архитектура и API](docs/ARCHITECTURE.md) · [Метрики и выборки](docs/METRICS.md)
+
 ## Аналитика шести задач
 
 В разделе «Качество моделей» шесть вкладок. У каждой свой набор графиков и таблиц. Расчёт выбирается над графиками. Исторический снимок сохраняет собственные модели, время, выборки и графики. Текущий каталог ClickHouse показывается отдельно только для последнего рабочего отчёта.
@@ -34,23 +36,17 @@ Jupyter, Engine, исторический DAG Airflow и обучение кан
 
 ### Обновление существующей установки
 
-Перед применением лимитов дождитесь завершения активных задач в затронутых сервисах. Из корня проекта с актуальными файлами и локальными настройками выполните
+Перед обновлением дождитесь окончания задач Airflow и Jupyter. Если в `docs/reports/metrics.md` лежит локальный отчёт, воспользуйтесь [инструкцией по его сохранению](docs/RUNBOOK.md#обновление-действующего-сервера). После обновления исходников выполните
 
 ```bash
 docker compose config --quiet
-docker compose up -d --wait clickhouse
-docker compose --profile frontend run --rm --build --no-deps frontend
-docker compose up -d --no-deps engine notebook api
-docker compose up -d --no-deps airflow
+docker compose up -d --no-deps --force-recreate engine notebook api airflow
+docker compose ps
+docker compose exec -T engine python -m scripts.selfcheck
+docker compose exec -T airflow python tests/test_airflow.py -v
 ```
 
-Последняя команда нужна при использовании Airflow. При пересоздании ClickHouse запросы к нему будут временно недоступны. Для существующих весов, соответствующих обработанных таблиц и локального энкодера можно обновить аналитику отдельно
-
-```bash
-docker compose exec -T engine python -m scripts.analytics --build-only
-```
-
-Этот расчёт сохраняет новый снимок с бэктестом. Для старых весов он обучит недостающие сравнительные модели. Боевые модели в API сохранятся. Если таблицы очищены, сначала восстановите их в ноутбуках 00–01. Для нового обучения и публикации выполните 02–03. Ноутбук 04 предназначен для отдельной очистки после проверки результата.
+Эта версия использует существующие образы и монтирование проекта в `/app`. Для переноса настроек пересборка фронтенда, повторное обучение и перезапуск ClickHouse не требуются.
 
 ### Ресурсы и кеш
 
@@ -88,34 +84,26 @@ flowchart LR
 
 | Переменная | Назначение |
 |---|---|
-| `CH_PASSWORD`, `JUPYTER_TOKEN`, `SERVER_BIND_IP`, `JUPYTER_HOST_PORT` | Настройки действующего Compose. Секреты остаются локальными. |
-| `RADAR_MODE`, `RADAR_CONFIG` | Существующий режим sample/full и путь к YAML. |
+| `CH_PASSWORD`, `JUPYTER_TOKEN`, `SERVER_BIND_IP`, `JUPYTER_HOST_PORT` | Настройки действующего Compose. Используйте собственные локальные значения. |
+| `RADAR_MODE`, `RADAR_CONFIG` | Режим sample/full. Для прямого запуска Python доступен необязательный внешний YAML. Значения по умолчанию находятся в `scripts/common.py` и `docker-compose.yml`. |
 | `REVIEW_SNAPSHOT`, `RADAR_CUTOFF_EVIDENCE` | Проверенная дата среза и её обоснование для ноутбука 01. |
 | `COMPLETE_REVIEW_COVERAGE` | Только при подтверждённой полноте отсутствие отзыва считается нулём. |
-| `RADAR_TRAIN_END`, `RADAR_VALID_END` | Исключающие правые границы. Даты в формате YYYY-MM-DD. |
+| `RADAR_TRAIN_END`, `RADAR_VALID_END` | Календарные границы для проверок по времени, формат YYYY-MM-DD. Основной holdout делится по числу игр. |
 | `RADAR_COST_FP`, `RADAR_COST_FN` | Цена ложного хита и пропуска. Задайте обе переменные либо оставьте обе пустыми. |
 | `RADAR_QRELS` | Локальный JSON с оценками релевантности для поиска. |
 | `RADAR_ANALYTICS_MODE` | По умолчанию project. Режим synthetic только для изолированных проверок. |
 | `RADAR_ROOT`, `RADAR_API_URL` | Корень проекта и базовый адрес API для тетрадей. |
 | `RADAR_CHECK_DIR`, `RADAR_NOTEBOOK_ENGINE` | Папка тестов и выбор nbconvert либо papermill. |
 
-Для оценки поиска укажите в `RADAR_QRELS` путь внутри контейнера к JSON-массиву из 1–500 записей. Каждая запись содержит `query_app_id` из теста и список `relevant_app_ids` из первых 10 000 игр обучающей выборки. Все методы сравниваются при одинаковом K до 10. Без разметки измеряется только охват выдачи по выборке до 128 запросов. Метрики релевантности в этом случае отсутствуют. Гибридный поиск усредняет сходство TF-IDF и плотных векторов. LSA обучается на текстах кандидатов. Кластеризация сравнивается на одних и тех же векторах до 2 000 тестовых игр. Числа групп у алгоритмов независимы.
+Для оценки поиска можно задать `RADAR_QRELS` с путём к JSON-массиву. Каждая запись содержит уникальный `query_app_id` из test и непустой список `relevant_app_ids` из train. Без файла используется автоматическая оценка сходства жанров. Условия сравнения описаны в [разделе метрик](docs/METRICS.md).
 
 ### Проверки в изолированной среде
 
-```bash
-python -m pip install pytest nbconvert
-python -m scripts.selfcheck
-python -m pytest -q
-RADAR_ANALYTICS_MODE=synthetic RADAR_CHECK_DIR=/tmp/steam-checks SPARK_MASTER='local[16]' PYTHONPATH=. python tests/spark_parity.py
-cd frontend && npm ci && npm run build
-```
-
-Проверки предполагают установленное окружение проекта. Для варианта без ZMQ установите `papermill` и задайте `RADAR_NOTEBOOK_ENGINE=papermill`. Тест выполняет пять ноутбуков на синтетических данных до шага подтверждения удаления. Исторические результаты ниже относятся к прежнему серверному запуску.
+[Команды проверки](docs/RUNBOOK.md#проверки-в-изолированной-среде) охватывают API, конфигурацию, оба DAG, пять ноутбуков на синтетических данных, сравнение графиков, повторное обучение, Spark и браузер.
 
 ## Project status — 2026-12-17
 
-The historical pipeline (notebooks 00–06) has completed and is the currently published version (v1). The first recurring Steam API refresh (v2 candidate) is running through Airflow, with a cutoff of **2026-12-16 UTC**. The candidate is not yet trained or published. The existing dashboard and models remain available during collection. Historical cleanup (07) is not confirmed.
+The first historical pipeline had published v1. The Airflow refresh for **2026-12-16 UTC** was still collecting data at the time of this report. Use the status command below for current progress.
 
 ## Results from the first full server run
 
@@ -137,9 +125,9 @@ The following figures come from the supplied server logs and notebook outputs, n
 | Labeled game-level rows published in ClickHouse | 52,889 |
 | Eligible search catalog (Parquet row count before indexing) | 59,197 |
 
-Review counts include overlaps. They are not unique review counts. The ingestion log confirms every CSV member was verified. Notebook 06 was reported complete; the final live index count and API results can be checked in the dashboard. Notebook 07 cleanup has not been confirmed yet. The numbers above describe the observed run, not all future runs. The exact unique app/review coverage of the original sources has not been established.
+Review counts include overlaps. They are not unique review counts. The ingestion log confirms every CSV member was verified. Check the live index count and API results in the dashboard. The numbers above describe the observed run, not all future runs. The exact unique app/review coverage of the original sources has not been established.
 
-### Current Steam refresh (candidate, not serving)
+### Steam refresh recorded on 2026-12-17
 
 | Result | Value |
 |---|---:|
@@ -230,9 +218,9 @@ flowchart TD
 ## Repository structure
 
 ```text
-steam-launch-radar/
+Steam-ML/
 ├── airflow/scripts/
-│   └── steam_incremental_update_dag.py  # Scheduled collection
+│   └── steam_launch_radar.py   # Manual pipeline and scheduled Steam collection
 ├── data/
 │   ├── raw/                  # Downloaded metadata only; temporary research data
 │   ├── processed/            # Historical checkpoints and ML datasets
@@ -242,13 +230,16 @@ steam-launch-radar/
 ├── db/init/                  # ClickHouse SQL schema
 ├── docs/
 │   ├── reports/              # Published profiles, metrics and SHAP plots
-│   └── steam_update.md       # Additional refresh guide (see this README for latest status)
-├── frontend/src/index.html   # Dashboard
+│   ├── ARCHITECTURE.md       # Storage, orchestration and API
+│   ├── METRICS.md            # Evaluation and chronological splits
+│   └── RUNBOOK.md            # Deployment, checks and recovery
+├── frontend/                 # React dashboard
 ├── models/
 │   ├── artifacts/            # Final model bundle, history, encoder and temporary training files
 │   └── notebooks/            # 00–04, model definitions in 02
 ├── scripts/                  # Historical pipeline and serving API
 │   ├── api.py
+│   ├── common.py             # Pipeline defaults and Spark sessions
 │   ├── train.py              # Notebook runner, model artifacts and reports
 │   ├── analytics.py          # Scoring, snapshots and charts
 │   ├── notebook_workflow.py  # Stage locks, subprocesses and checkpoints
@@ -256,9 +247,8 @@ steam-launch-radar/
 │   ├── steam_client.py       # Reviews, validation and baseline state
 │   ├── run_steam_refresh.py  # Scheduled refresh entry point
 │   └── sync_steam_reviews.py # Prepare, probe, collect, train, stage, promote, cleanup
-├── spark/                    # Local Spark configuration
 ├── spark-state/              # Pipeline state and scratch
-├── .env.example
+├── tests/                    # Core, DAG, notebook, Spark and browser checks
 ├── .gitignore
 ├── docker-compose.yml
 ├── Dockerfile                # One multi-stage Dockerfile
@@ -284,7 +274,7 @@ Spark reads every row and column in each chunk, profiles missing values, charact
 
 Chunk checkpoints are pinned to member CRC, size, schema, game revision and chunk policy. Completed members are reused. After interruption within a compressed member, reading replays from the start and skips committed chunks after verification; it is not random-access deflate resume. Thirty-two game hash buckets support exact `(app_id, review_id)` deduplication within the selected label window. Conflicting duplicate labels stop the pipeline.
 
-The disk guard keeps a target reserve of 5 GiB and polls during notebook subprocesses. It is not a hard filesystem quota: Spark spills, separate Docker volumes and other workloads may affect available space. In `sample` mode a stable 5% game hash is selected after the complete review scan. Notebook 00 defaults to `full` and selects all eligible games.
+The disk guard keeps a target reserve of 5 GiB and polls during notebook subprocesses. It is not a hard filesystem quota: Spark spills, separate Docker volumes and other workloads may affect available space. In `sample` mode a stable 5% game hash is selected after the complete review scan. Notebook 00 reads `RADAR_MODE`. Compose defaults to `sample`. Set `RADAR_MODE=full` for the full selection.
 
 ## Time policy and leakage protection
 
@@ -296,9 +286,9 @@ The observed main review range is **2010-10-15 22:24:52 – 2023-11-03 16:16:25*
 | Validation / calibration cohort | 2021 (observed calibration dates 2021-01-01 through 2021-10-02) |
 | Test | 2022-01-01 to 2022-11-03 |
 
-The 12-month maturity requirement makes the original 2023+ test infeasible with the observed cutoff. Notebook 02 uses the historical split above. For hit/rating training and calibration, label availability must also precede the corresponding split boundary; recent releases within train/validation can therefore be excluded. Keep the 12-month filter, exclude demos/playtests and empty descriptions, and use only games with valid dates.
+These date ranges describe published v1. Notebook 02 now applies a chronological 80/10/10 holdout per task, with App ID as the tie-breaker. The training labels must be mature at the start of test. Only mature validation outcomes contribute to hit calibration and threshold selection. Calendar boundaries are still used in backtests.
 
-For the December 2026 candidate, nominal boundaries are train before 2024-01-01, validation in 2024 and test from 2025-01-01 through 2025-12-16, subject to complete label windows and the same maturity rules. Recent 2026 releases can enter the search catalog and coverage reporting, not the mature prediction training cohort.
+For the December 2026 candidate, the 12-month maturity cutoff is 2025-12-16. Recent 2026 launches can enter the search catalog and coverage reporting.
 
 Features use description, genres, categories, price, languages, platforms, age, release date, developer, publisher and time-safe history. Reviews, owners, playtime, peak CCU, recommendations, Metacritic and user scores are not features. Target history uses only releases strictly before the prediction date and only mature label events available strictly before that date. Notebook checks cover feature allowlists and sampled historical events. Current game metadata is not a verified historical pre-release snapshot, so this is not a leakage-free prospective benchmark.
 
@@ -349,17 +339,13 @@ Training hit prevalence is 3.5622%; median review count is 12. The calibrated cl
 
 MAE improves approximately 17.0% and RMSE 13.4% versus baseline. The absolute rating error remains material (about 18.8 points on a 0–100 Wilson scale). The new Steam candidate has no measured ML metrics yet; comparisons across different test years are not controlled comparisons.
 
-SHAP plots are generated from held-out examples and displayed in the dashboard. The report files are retained after cleanup:
-
-- [Actual metric report](docs/reports/metrics.md)
-- [Hit SHAP plot](docs/reports/shap_hit.png)
-- [Rating SHAP plot](docs/reports/shap_rating.png)
+After evaluation, the server stores `metrics.md`, `shap_hit.png` and `shap_rating.png` under `docs/reports/`. The dashboard reads the active report through the API.
 
 ## Run and use
 
 ### Existing server: safe dashboard updates during Steam collection
 
-The Compose services `api` and `airflow` are separate containers, both using the project bind mount `.:/app`. The dashboard route returns `FileResponse(ROOT/'frontend/src/index.html')`, so frontend-only HTML/CSS/JavaScript edits take effect on the next page load without a container restart. Apply only the intended frontend files and README, preferably via an atomic file replacement. Refresh with Ctrl+F5.
+The Compose services `api` and `airflow` are separate containers, both using the project bind mount `.:/app`. When React sources change, publish the dashboard using `docker compose --profile frontend run --rm --build --no-deps frontend`. Refresh the browser after the build.
 
 If `scripts/api.py` changes, keep the same read-only API contracts and restart **only** the API service:
 
@@ -373,11 +359,10 @@ This briefly interrupts serving, not the separate Airflow collector. Do not run 
 
 ### New installation / new research run
 
-Copy `.env.example` to `.env`. Set the ClickHouse password, Kaggle credentials, Jupyter token, local IP and free ports. Keep `.env` private and excluded from Git and Docker build context.
+Set local values for the ClickHouse password, Kaggle credentials, Jupyter token, bind IP and free ports. Keep credentials out of commits.
 
 ```bash
-cp .env.example .env
-# Edit .env before starting.
+docker compose config --quiet
 docker compose up -d --build
 ```
 
@@ -424,7 +409,7 @@ These are private-network addresses. For external deployment use appropriate aut
 
 ## Incremental Steam refresh and Airflow
 
-The `steam_incremental_update` DAG uses `scripts.run_steam_refresh` and task `refresh_steam_data`. It collects new research data only. Model training and promotion remain manual in Jupyter. The initial collection is a multi-day backfill; later runs reuse successful full windows and collect missing or extended windows. The following settings are implemented in the scheduled DAG:
+The `steam_incremental_update` DAG uses `scripts.run_steam_refresh` and task `refresh_steam_data`. It collects new research data only. Candidate training and promotion are manual stages in `scripts.sync_steam_reviews`. The initial collection is a multi-day backfill; later runs reuse successful full windows and collect missing or extended windows. The following settings are implemented in the scheduled DAG:
 
 | Setting | Value |
 |---|---|
@@ -453,7 +438,7 @@ A pending workspace is resumed at its original cutoff, not overwritten with a ne
 
 ### Current collection and monitoring
 
-The current workspace is `data/steam_update/2026-12-16/`, with `manifest.json`, `all_catalog/`, `legacy_labels/`, `probe.json` and `counts.sqlite`. Server logs confirmed resume from 110 then 225 then 437 apps, and a successful pagination recovery for app 777390 (823 total, 720 positive). The operator subsequently reported roughly 10% progress. A full multi-day completion has not been verified.
+The example workspace is `data/steam_update/2026-12-16/`, with `manifest.json`, `all_catalog/`, `legacy_labels/`, `probe.json` and `counts.sqlite`. Server logs confirmed resume from 110 then 225 then 437 apps, and a successful pagination recovery for app 777390 (823 total, 720 positive). The operator subsequently reported roughly 10% progress. A full multi-day completion has not been verified.
 
 ```bash
 cd /opt/Steam-ML

@@ -11,3 +11,6 @@ models/artifacts/**
 
 spark-state/*
 !spark-state/.gitkeep
+
+# Generated reports and local notebook checks
+/docs/reports/

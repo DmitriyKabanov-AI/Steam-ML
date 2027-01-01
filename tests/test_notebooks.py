@@ -15,7 +15,7 @@ import numpy as np
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from scripts.analytics import output, put, read
+from scripts.analytics import output, put, read, require_notebooks_complete, work
 from scripts.common import ROOT
 
 EXPECTED = {
@@ -52,9 +52,16 @@ def execute() -> None:
 
     base = output() / "notebooks"
     base.mkdir(parents=True, exist_ok=True)
-    paths = sorted((ROOT / "models/notebooks").glob("0[0-4]_*.ipynb"))
-    assert [path.stem[:2] for path in paths] == ["00", "01", "02", "03", "04"]
-    steps = [[], ["00", "01", "02"], ["03", "04", "05"], ["06", *list(EXPECTED)[8:]], ["07"]]
+    paths = sorted((ROOT / "models/notebooks").glob("*.ipynb"))
+    sections = [key for key in EXPECTED if "_" in key]
+    steps = {
+        "00_download_data": [],
+        "01_data_preparation": ["00", "01", "02"],
+        "02_model_training": ["03", "04", "05"],
+        "03_evaluation_analytics": ["06", *sections],
+        "04_cleanup_datasets": ["07"],
+    }
+    assert [path.stem for path in paths] == list(steps)
     env = {
         **os.environ,
         "RADAR_ROOT": str(ROOT),
@@ -71,7 +78,7 @@ def execute() -> None:
     items = []
     mappings = {}
     with tempfile.TemporaryDirectory() as tmp:
-        for i, path in enumerate(paths):
+        for path in paths:
             if path.stem.startswith("04_"):
                 # Only preview storage. Never confirm deletion during a test run.
                 note = nbformat.read(path, as_version=4)
@@ -119,8 +126,10 @@ def execute() -> None:
                 for c in cells
             )
             ids = set()
-            for step in steps[i]:
-                figures = read(base / "records" / f"{step}.json")["charts"]
+            for step in steps[path.stem]:
+                record = read(base / "records" / f"{step}.json")
+                assert record["step"] == step and record["source"] == "synthetic"
+                figures = record["charts"]
                 step_ids = {r["id"] for r in figures}
                 assert step_ids >= EXPECTED[step], (step, step_ids)
                 ids.update(step_ids)
@@ -153,7 +162,10 @@ def execute() -> None:
                             assert left == right
                         else:
                             diffs.append(abs(left - right))
-        for step in list(EXPECTED)[8:]:
+        receipt = require_notebooks_complete()
+        assert receipt["run_id"] == snap["run_id"] and set(receipt["steps"]) == set(sections)
+        assert (work() / "raw").is_dir() and (work() / "processed").is_dir()
+        for step in sections:
             observed = read(base / "records" / f"{step}.numbers.json")
             for key, v in observed.items():
                 model, metric = key.split(".", 1)

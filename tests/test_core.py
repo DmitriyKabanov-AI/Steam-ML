@@ -203,11 +203,13 @@ def test_determinism(dataset):
     assert core.aggregate([{"x": 1}, {"x": 3}])["x"]["std"] == pytest.approx(np.sqrt(2))
 
 
-def test_api(dataset):
+def test_api(dataset, monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
 
     from scripts.api import app
 
+    # Never inspect published metrics from the server checkout during this test.
+    monkeypatch.setattr("scripts.api.REPORT", tmp_path)
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
         assert client.get("/ready").status_code == 503
@@ -246,7 +248,7 @@ def test_api(dataset):
             "rating_baseline", "rating_model", "rating_ridge", "rating_random_forest"
         }
         assert "model_ready" in client.get("/health").json()
-        assert client.get("/dashboard/metrics").status_code in (200, 404)
+        assert client.get("/dashboard/metrics").status_code == 404
         assert client.post("/predict", json={"price": -1}).status_code == 422
 
 

@@ -16,17 +16,37 @@ CORE = ROOT / 'data/processed'
 ART = ROOT / 'models/artifacts'
 REPORT = ROOT / 'docs/reports'
 
+DEFAULT_CONFIG = {
+    "mode": "sample",
+    "seed": 42,
+    "sample_percent": 5,
+    "train_end": "2022-01-01",
+    "valid_end": "2023-01-01",
+    "review_snapshot": "",
+    "complete_review_coverage": False,
+    "horizon_days": 90,
+    "hit_min_reviews": 500,
+    "hit_min_positive": 0.8,
+    "min_rating_reviews": 1,
+    "review_dataset": "kieranpoc/steam-reviews",
+    "embedding_model": "sentence-transformers/all-MiniLM-L6-v2",
+    "hf_revision": "",
+}
+
+
 def config() -> dict:
     from datetime import date
     from math import isfinite
 
-    path = Path(os.getenv("RADAR_CONFIG", str(ROOT / "config/default.yaml")))
-    if not path.is_absolute():
-        path = ROOT / path
-    with path.open(encoding="utf-8") as handle:
-        c = yaml.safe_load(handle)
-    if not isinstance(c, dict):
-        raise ValueError(f"Expected YAML mapping: {path}")
+    # Keep support for explicitly supplied external profiles. A checkout needs no YAML.
+    if profile := os.getenv("RADAR_CONFIG"):
+        path = ROOT / profile
+        with path.open(encoding="utf-8") as handle:
+            c = yaml.safe_load(handle)
+        if not isinstance(c, dict):
+            raise ValueError(f"Expected YAML mapping: {path}")
+    else:
+        c = DEFAULT_CONFIG.copy()
     env = {
         "mode": ("RADAR_MODE", str), "seed": ("SEED", int),
         "sample_percent": ("SAMPLE_PERCENT", int),
@@ -118,10 +138,11 @@ def atomic_json(path, value):
 
 def spark_session(name):
     from pyspark.sql import SparkSession
-    scratch = ROOT/'spark-state/notebook-tmp'
-    scratch.mkdir(parents=True, exist_ok=True)
+    scratch = os.getenv("SPARK_LOCAL_DIRS") or str(ROOT / "spark-state/notebook-tmp")
+    for directory in scratch.split(","):
+        Path(directory).mkdir(parents=True, exist_ok=True)
     session = (SparkSession.builder.master(os.getenv('SPARK_MASTER','local[4]')).appName(name)
-            .config('spark.local.dir',str(scratch)).config('spark.sql.session.timeZone','UTC')
+            .config('spark.local.dir',scratch).config('spark.sql.session.timeZone','UTC')
             .config('spark.sql.ansi.enabled','false').config('spark.sql.legacy.timeParserPolicy','CORRECTED')
             .config('spark.sql.shuffle.partitions',os.getenv('SPARK_SHUFFLE_PARTITIONS','32'))
             .config('spark.ui.showConsoleProgress','false').getOrCreate())

@@ -3,10 +3,9 @@
 import os
 import numpy as np
 import pandas as pd
-from pyspark.sql import SparkSession
 
 from scripts.analytics import generate, is_demo, output, prepare, processed, put, settings, work
-from scripts.common import spark_history
+from scripts.common import spark_history, spark_session
 from scripts.analytics_metrics import HISTORY
 
 if __name__ == "__main__":
@@ -14,15 +13,16 @@ if __name__ == "__main__":
         raise RuntimeError("Run in synthetic mode only")
     generate(work() / "raw", settings())
     prepare()
-    spark = (
-        SparkSession.builder.master(os.getenv("SPARK_MASTER", "local[2]"))
-        .appName("Steam-history-parity")
-        .config("spark.sql.shuffle.partitions", "4")
-        .config("spark.ui.enabled", "false")
-        .config("spark.sql.session.timeZone", "UTC")
-        .getOrCreate()
-    )
+    os.environ.setdefault("SPARK_MASTER", "local[2]")
+    os.environ.setdefault("SPARK_SHUFFLE_PARTITIONS", "4")
+    os.environ["SPARK_LOCAL_DIRS"] = str((output() / "spark-tmp").resolve())
+    spark = spark_session("Steam-history-parity")
     try:
+        assert spark.conf.get("spark.sql.session.timeZone") == "UTC"
+        assert spark.conf.get("spark.sql.shuffle.partitions") == os.environ["SPARK_SHUFFLE_PARTITIONS"]
+        conf = spark.sparkContext.getConf()
+        assert conf.get("spark.ui.showConsoleProgress") == "false"
+        assert conf.get("spark.local.dir") == os.environ["SPARK_LOCAL_DIRS"]
         cols = [
             "app_id",
             "release_date",

@@ -15,10 +15,9 @@ import matplotlib.pyplot as plt
 from catboost import Pool
 from PIL import Image
 
-from utils.analytics.api import snapshot
-from utils.analytics.core import split
-from utils.analytics.source import is_demo, load, output, put, read, settings, work
-from utils.matrix import CATEGORICAL, matrix
+from scripts.api import snapshot
+from scripts.analytics import is_demo, load, output, put, read, settings, work
+from scripts.analytics_metrics import CATEGORICAL, holdout, matrix
 
 
 def compare() -> None:
@@ -32,7 +31,7 @@ def compare() -> None:
     spec = {c["id"]: c for c in run["charts"]}
     c = settings()
     df, _ = load()
-    tr, _, te = split(df, c["train_end"], c["valid_end"])
+    tr, _, _ = holdout(df, "hit")
     results = []
 
     def finish(key: str, numbers: list) -> None:
@@ -88,7 +87,7 @@ def compare() -> None:
     q = pd.Series(
         {
             str(k): float(((tr.n_reviews >= k) & (ratio >= c["hit_min_positive"])).mean())
-            for k in (100, 500, 1000)
+            for k in sorted({100, c["hit_min_reviews"], 500, 1000})
         }
     )
     q.plot.bar(title="Training hit prevalence by minimum reviews", ylabel="Share", rot=0)
@@ -100,7 +99,9 @@ def compare() -> None:
 
     for task, model in [("hit", "classifier"), ("rating", "regressor")]:
         clf = joblib.load(work() / f"{task}.joblib")[model]
-        x = matrix(te.dropna(subset=[task]).head(200))
+        _, _, te = holdout(df, task)
+        sample = te.sample(n=min(1000, len(te)), random_state=c["seed"]).sort_values("app_id")
+        x = matrix(sample)
         values = clf.get_feature_importance(
             Pool(x, cat_features=CATEGORICAL), type="ShapValues", thread_count=2
         )
