@@ -105,6 +105,11 @@ with DAG(
             "STEAM_FORCE": "{{ params.force }}",
             "PYTHONUNBUFFERED": "1",
             "SPARK_LOCAL_DIRS": "/app/spark-state/airflow-tmp",
+            # Airflow is limited to 4 GiB; the notebook's 18g driver cannot run here.
+            # Only incremental metadata preparation uses Spark in this task.
+            "SPARK_MASTER": "local[2]",
+            "SPARK_SHUFFLE_PARTITIONS": "32",
+            "PYSPARK_SUBMIT_ARGS": "--driver-memory 2g --conf spark.sql.session.timeZone=UTC --conf spark.ui.showConsoleProgress=false pyspark-shell",
         },
         bash_command="""set -eu
 set -- --scheduled-cutoff "$STEAM_CUTOFF" --interval "$STEAM_INTERVAL" --min-age-days 45

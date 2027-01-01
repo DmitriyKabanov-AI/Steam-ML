@@ -88,6 +88,80 @@ docker compose exec -T airflow python -m scripts.sync_steam_reviews status --aso
 - При прерванном переключении изучите `data/steam_update/<дата>/promotion.json`, резервные файлы и таблицы `*_steam_next`. До проверки сохраните рабочую папку. После публикации проверьте прогноз, поиск и витрины. Очистка кандидата требует отдельного подтверждения.
 - Сохраните `data/steam_update_state/` с базовыми метками, кешем завершённых окон и датой последнего сбора. [Подробности подсчёта и повторных запросов](../README.md#api-source-and-reliability) приведены в README.
 
+## Срез на 31 декабря 2026 года
+
+Плановый DAG не запускается 1 января: ближайшее регулярное окно — 1 февраля 2027 года.
+Для годового среза проведите отдельный ручной сбор с `--asof 2026-12-31`.
+Это дата наблюдения (UTC), не дата окончания Train. Каталог ограничен этой датой,
+а для модельных выборок сохраняется прежний запас зрелости 12 месяцев:
+релизы по 2025-12-31 включительно. Цель по-прежнему определяется первыми 90 днями
+после релиза. Notebook 02 делит допустимые записи на 80/10/10 в хронологическом
+порядке отдельно для каждой задачи. Точные даты доступны в `metrics.json`, поля
+`splits.periods`; календарные границы в manifest используются для бэктестов.
+
+Перед началом убедитесь, что оба DAG не выполняются, нет ожидающих повторных
+попыток и не работает другой CLI/ноутбук. При необходимости приостановите
+плановый DAG; pause сам по себе не останавливает выполняющуюся задачу.
+После обновления Git проверяйте рабочие папки:
+
+```bash
+cd /opt/Steam-ML
+docker compose exec -T airflow airflow dags list-runs -d steam_incremental_update
+docker compose exec -T airflow airflow dags list-runs -d steam_launch_radar
+ls -la data/steam_update/
+docker compose exec -T notebook python -m scripts.sync_steam_reviews status --asof 2026-12-16
+```
+
+Если остался неподготовленный/неопубликованный срез 16 декабря без стадии
+`stage` или журнала публикации, его можно архивировать, не обучая модели дважды.
+Архив остаётся в `data/steam_update/_archive/`, успешные полные 90-дневные
+окна сохраняются в постоянном кеше. Частичные и неизвестные результаты
+повторно запрашиваются на новой дате. Не архивируйте активный сбор.
+Уже опубликованный кандидат требует проверенной стандартной очистки;
+staged/recovery workspace нужно разрешить через процедуру публикации.
+
+```bash
+# Только если старый workspace существует и ещё не staged/published:
+docker compose exec -T notebook python -m scripts.sync_steam_reviews archive --asof 2026-12-16 --confirm 'ARCHIVE STEAM RESEARCH'
+# Ручной сбор; force обходит порог давности в 45 дней, не блокировки.
+# Если прежняя политика full_rescan=true, добавьте --full-rescan.
+docker compose exec -T notebook python -u -m scripts.run_steam_refresh --asof 2026-12-31 --force --interval 1.2
+docker compose exec -T notebook python -m scripts.sync_steam_reviews status --asof 2026-12-31
+```
+
+Продолжайте только при `remaining_apps=0` и `probe_ok=true`. Если загрузка
+оборвалась, повторите тот же сбор с тем же asof; существующая очередь сохраняется.
+Не запускайте исторические ноутбуки 00/01 для Steam-инкремента.
+Далее выполняйте тяжёлые стадии в сервисе notebook, не в Airflow/engine:
+
+```bash
+ASOF=2026-12-31
+docker compose exec -T notebook python -u -m scripts.sync_steam_reviews features --asof "$ASOF"
+docker compose exec -T notebook python -u -m scripts.sync_steam_reviews train --asof "$ASOF"
+docker compose exec -T notebook python -u -m scripts.sync_steam_reviews stage --asof "$ASOF"
+docker compose exec -T notebook python -m scripts.sync_steam_reviews status --asof "$ASOF"
+```
+
+Проверьте `data/steam_update/$ASOF/reports/metrics.json`, `steam_update.json`,
+даты фактически найденных релизов `catalog_release_dates` и меток
+`labeled_release_dates`, покрытие и SHAP. Не обещайте полный каталог или все отзывы:
+срез ограничен доступным ревизионным снимком метаданных и наблюдаемыми окнами Steam.
+Только после проверки в период обслуживания переключите модель и витрины.
+Сразу после публикации пересчитайте расширенную аналитику, иначе /ready
+и /api/v1/metrics могут сообщать о несовместимом снимке.
+
+```bash
+docker compose exec -T notebook python -u -m scripts.sync_steam_reviews promote --asof "$ASOF" --confirm 'PUBLISH STEAM UPDATE'
+docker compose exec -T notebook python -u -m scripts.analytics --build-only
+docker compose exec -T api curl -fsS http://127.0.0.1:8000/ready
+docker compose exec -T api curl -fsS http://127.0.0.1:8000/health
+```
+
+Не очищайте исследовательскую папку до успешного пересчёта аналитики и проверки
+API. Удаление кандидата и rollback-данных отдельно подтверждается командой
+`cleanup --asof "$ASOF" --confirm 'DELETE STEAM RESEARCH'`. Архив предыдущего
+среза не удаляется автоматически. Возобновите регулярный DAG, если он был включён.
+
 ## Восстановление аналитики
 
 | Симптом | Действие |

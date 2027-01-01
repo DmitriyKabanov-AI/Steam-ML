@@ -228,7 +228,7 @@ def _features(w):
         (w/name).unlink(missing_ok=True)
     with closing(connect(w)) as db:
         q=pd.read_sql_query('SELECT * FROM queue',db)
-    if len(q)!=m['queue_games'] or q.observed_at.isna().any(): raise RuntimeError('Collection incomplete; resume notebook 08')
+    if len(q)!=m['queue_games'] or q.observed_at.isna().any(): raise RuntimeError('Collection incomplete; resume the collect stage')
     if not q.n_reviews.notna().any(): raise RuntimeError('No observable Steam apps in completed queue')
     if ((q.n_positive<0)|(q.n_positive>q.n_reviews)).any(): raise ValueError('Invalid observed counts')
     # Preserve nullable integers, including unobservable apps.
@@ -258,6 +258,9 @@ def _features(w):
         summary=f.agg(F.count('*').alias('labeled_games'),F.sum('n_reviews').alias('label_reviews'),F.avg('hit').alias('hit_share'),F.sum(F.col('rating').isNotNull().cast('int')).alias('rating_labels')).first().asDict()
         summary.update(catalog_games=cat.filter(eligible).count(),review_snapshot=m['asof'],complete_review_coverage=False,horizon_days=HORIZON,mode='full',train_end=c['train_end'],valid_end=c['valid_end'])
         summary['unknown_label_games']=summary['catalog_games']-summary['labeled_games']
+        release_bounds = cat.agg(F.min('release_date').alias('min'), F.max('release_date').alias('max')).first().asDict()
+        label_bounds = f.agg(F.min('release_date').alias('min'), F.max('release_date').alias('max')).first().asDict()
+        summary['labeled_release_dates'] = label_bounds
         telemetry.rows(summary['labeled_games'],'игр с метками')
         telemetry.data_counts(m['catalog_games'],summary['labeled_games'],'Игры полного каталога → игры с метками; после фильтров зрелости и покрытия')
         # Scope of the observed Steam counts, not a row-by-row scan or lifetime totals.
@@ -265,6 +268,10 @@ def _features(w):
         r={'asof':m['asof'],'metadata_revision':m['metadata_revision'],'queried_games':len(q),'observed_games':int(q.n_reviews.notna().sum()),'unavailable_games':int(q.n_reviews.isna().sum()),'unavailable_apps':[{'app_id':int(r.app_id),'error':r.error} for r in q[q.n_reviews.isna()].itertuples(index=False)],'observed_window_reviews':int(q.n_reviews.sum()),'observed_window_positive':int(q.n_positive.sum()),'zero_review_games':int((q.n_reviews==0).sum()),'annual':annual,'full_rescan':m['full_rescan'],'train_end':c['train_end'],'valid_end':c['valid_end'],'observed_from':str(q.observed_at.min()),'observed_to':str(q.observed_at.max()),'method':'Steam total_matching: all/positive/negative, observed public reviews in first 90 days or shorter partial window; historical votes/deletions can change.'}
         reports=w/'reports'; reports.mkdir(exist_ok=True)
         profile=read(REPORT/'profile.json') if (REPORT/'profile.json').exists() else {}
+        # The old raw CSV profile remains historical; do not claim new raw-review coverage.
+        r['catalog_release_dates'] = release_bounds
+        r['labeled_release_dates'] = label_bounds
+        profile['games_dates'] = release_bounds
         profile['label_summary']=summary; profile['steam_update']=r
         atomic_json(reports/'profile.json',profile); atomic_json(reports/'steam_update.json',r)
         atomic_json(reports/'review_policy.json', {'cutoff':m['asof'],'complete_coverage':False,'train_end':c['train_end'],'valid_end':c['valid_end'],'evidence':'validated Steam API counts','maturity_months':12})
@@ -478,6 +485,37 @@ def cleanup(w,confirm):
     serving_check(); print(f'Steam workspace removed. Free before: {before/GIB:.2f} GiB; after: {shutil.disk_usage(ROOT).free/GIB:.2f} GiB')
 
 
+def archive(w, confirm):
+    """Retire an unpromoted cutoff without deleting data or losing closed windows.
+
+    Run under the same lock as collection and training. A staged/published
+    candidate must use the existing publication/recovery/cleanup workflow.
+    """
+    if confirm != 'ARCHIVE STEAM RESEARCH':
+        raise ValueError('Explicit archive confirmation required')
+    if not w.is_dir() or w.is_symlink() or w.resolve().parent != BASE.resolve():
+        raise ValueError('Missing or unsafe Steam workspace')
+    if any((w / name).exists() for name in ('promotion.json', 'staged.json')):
+        raise RuntimeError('Staged/published workspace: use publication/recovery/cleanup instead')
+    if (BASE / 'stage_owner.json').exists():
+        raise RuntimeError('Staging tables are owned by a candidate; resolve them first')
+    root = BASE / '_archive'
+    if root.is_symlink():
+        raise ValueError('Unsafe archive directory')
+    dest = root / w.name
+    if dest.exists() or dest.is_symlink():
+        raise RuntimeError(f'Archive already exists: {dest}')
+    if (w / 'manifest.json').is_file():
+        retain_baseline(w)
+        count = save_counts(w)
+        record_complete(w)
+        print(f'Saved {count:,} additional successful closed windows.', flush=True)
+    root.mkdir(exist_ok=True)
+    # Same filesystem, atomic move; the queue, metadata and any training outputs survive.
+    w.rename(dest)
+    print(f'Archived {w.name} to {dest}. Live models unchanged; start a newer cutoff with the same collection policy.', flush=True)
+
+
 def status(w):
     m=manifest(w)
     with closing(connect(w)) as db:
@@ -486,7 +524,7 @@ def status(w):
 
 
 def main():
-    parser=argparse.ArgumentParser(); parser.add_argument('stage',choices=['prepare','probe','collect','features','train','stage','promote','cleanup','status'])
+    parser=argparse.ArgumentParser(); parser.add_argument('stage',choices=['prepare','probe','collect','features','train','stage','promote','cleanup','archive','status'])
     parser.add_argument('--asof',required=True); parser.add_argument('--full-rescan',action='store_true'); parser.add_argument('--interval',type=float,default=1.2); parser.add_argument('--limit',type=int,default=0); parser.add_argument('--confirm',default='')
     a=parser.parse_args(); w=paths(a.asof)
     if a.limit<0: raise ValueError('Limit cannot be negative')
@@ -501,5 +539,6 @@ def main():
         elif a.stage=='stage': stage(w)
         elif a.stage=='promote': promote(w,a.confirm)
         elif a.stage=='cleanup': cleanup(w,a.confirm)
+        elif a.stage=='archive': archive(w,a.confirm)
 
 if __name__=='__main__': main()

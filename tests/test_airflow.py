@@ -88,6 +88,9 @@ class SteamDags(unittest.TestCase):
         self.assertEqual(env["STEAM_FORCE"], "False")
         self.assertEqual(env["STEAM_FULL"], "False")
         self.assertEqual(env["SPARK_LOCAL_DIRS"], "/app/spark-state/airflow-tmp")
+        self.assertEqual(env["SPARK_MASTER"], "local[2]")
+        self.assertEqual(env["SPARK_SHUFFLE_PARTITIONS"], "32")
+        self.assertIn("--driver-memory 2g", env["PYSPARK_SUBMIT_ARGS"])
 
 
 if __name__ == "__main__":

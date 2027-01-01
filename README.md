@@ -434,7 +434,7 @@ The `steam_incremental_update` DAG uses `scripts.run_steam_refresh` and task `re
 | Disk target reserve | 5 GiB (not a hard quota) |
 | Automatic model publication | No |
 
-A pending workspace is resumed at its original cutoff, not overwritten with a new one. A completed workspace awaiting review/cleanup prevents creation of a second workspace. `force=true` bypasses freshness only; `full_rescan=true` is an explicit alternate source policy, not a way to overwrite an existing legacy-mode workspace. Airflow uses SequentialExecutor, so the long-running collection can occupy its only task slot.
+A pending workspace is resumed at its original cutoff, not overwritten with a new one. To advance an unstaged, unpromoted cutoff explicitly, use the guarded `archive` stage; it retains the original workspace and caches verified closed review windows. See the [year-end 2026 procedure](docs/RUNBOOK.md#срез-на-31-декабря-2026-года). A completed workspace awaiting review/cleanup prevents creation of a second workspace. `force=true` bypasses freshness only; `full_rescan=true` is an explicit alternate source policy, not a way to overwrite an existing legacy-mode workspace. Airflow uses SequentialExecutor, so the long-running collection can occupy its only task slot. The incremental task uses a 2 GiB Spark driver and two local cores for metadata preparation in the 4 GiB Airflow container; run heavy feature preparation, model training and staging in the notebook container.
 
 ### API source and reliability
 
@@ -488,7 +488,7 @@ For a live view use `tail -f` on the selected file. Re-run the discovery command
 1. Verify the queue has no pending apps, inspect unavailable counts and source coverage. Do not assume every processed app has a usable label.
 2. For the collected cutoff, run the `features` and `train` stages of `python -m scripts.sync_steam_reviews` with the same `--asof YYYY-MM-DD`. Training reads notebook 02 and writes to the isolated candidate workspace. Review its metrics and data checks.
 3. Run the `stage` command for that cutoff. Inspect `core.games_steam_next` and `marts.embeddings_steam_next`. Only confirm `PUBLISH STEAM UPDATE` when ready. Individual table exchanges are atomic. The complete files and tables switch spans multiple operations. Avoid serving traffic during promotion and inspect the publication journal if interrupted.
-4. Verify prediction, search and market analytics before considering cleanup. Never run cleanup while collection, publication or recovery is active.
+4. After promotion, run `python -m scripts.analytics --build-only` before cleanup to rebuild the extended analytics snapshot for the new model generation. Verify readiness, prediction, search and market analytics before considering cleanup. Never run cleanup while collection, publication or recovery is active.
 
 ## Final cleanup and persistent assets
 
