@@ -17,3 +17,7 @@ spark-state/*
 
 # Generated reports and local notebook checks
 /docs/reports/
+
+# Generated directory listings and source dumps
+dirs.txt
+code_dump.txt
