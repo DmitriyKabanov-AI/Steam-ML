@@ -359,7 +359,15 @@ This briefly interrupts serving, not the separate Airflow collector. Do not run 
 
 ### New installation / new research run
 
-Set local values for the ClickHouse password, Kaggle credentials, Jupyter token, bind IP and free ports. Keep credentials out of commits.
+For a new installation, create a private local file from [.env.example](.env.example). If you already have a working `.env`, keep it outside version control and back it up before pulling the change that removes the tracked copy.
+
+```bash
+umask 077
+test -e .env || cp .env.example .env
+chmod 600 .env
+```
+
+Set `CH_PASSWORD` and `JUPYTER_TOKEN` to distinct private values in `.env`. Add your Kaggle credentials for the historical download. The example binds services to localhost. For LAN access set `SERVER_BIND_IP` to the server interface address. Check the memory limits before starting.
 
 ```bash
 docker compose config --quiet
