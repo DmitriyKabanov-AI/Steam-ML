@@ -1,0 +1,75 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pipeline:
+    name: Python, synthetic notebooks and Spark
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate Compose and Python sources
+        run: |
+          CH_PASSWORD=ci-only JUPYTER_TOKEN=ci-notebook docker compose config --quiet
+          python3 -m compileall -q scripts airflow/scripts tests
+      - name: Build the runtime and install test tools
+        run: |
+          docker build --target runtime --tag steam-runtime-ci .
+          docker build --tag steam-test-ci - <<'DOCKER'
+          FROM steam-runtime-ci
+          RUN python -m pip install 'pytest==8.3.5' 'nbconvert>=7,<8'
+          DOCKER
+      - name: Run checks, notebooks, API tests and Spark parity
+        run: |
+          # Airflow runs separately in its own pinned image.
+          docker run --rm --shm-size=1g \
+            -e RADAR_CHECK_DIR=/tmp/steam-ci -e RADAR_ANALYTICS_MODE=synthetic \
+            -e SPARK_MASTER='local[2]' -e SPARK_LOCAL_IP=127.0.0.1 \
+            -e ML_THREADS=2 -e OPENBLAS_NUM_THREADS=1 -e MKL_NUM_THREADS=1 \
+            -e HF_HUB_OFFLINE=1 -e MPLBACKEND=Agg \
+            steam-test-ci bash -ec '
+              python -m scripts.selfcheck
+              python -m pytest -q -ra tests --ignore=tests/test_airflow.py
+              RADAR_CHECK_DIR=/tmp/steam-parity python tests/spark_parity.py
+            '
+
+  airflow:
+    name: Airflow DAGs and schedules
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test DAG discovery, task order and scheduling
+        run: |
+          docker run --rm -i --entrypoint python \
+            -e AIRFLOW__CORE__LOAD_EXAMPLES=false \
+            -v "$PWD/airflow/scripts:/work/airflow/scripts:ro" \
+            -v "$PWD/tests:/work/tests:ro" \
+            apache/airflow:2.10.5-python3.11 /work/tests/test_airflow.py -v
+
+  frontend:
+    name: Frontend TypeScript and Docker build
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build the frontend image from the project Dockerfile
+        run: |
+          docker build --file Dockerfile --target frontend --tag steam-frontend-ci frontend
+          docker run --rm --entrypoint sh steam-frontend-ci -ec 'test -s /dist/index.html'
